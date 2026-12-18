@@ -96,6 +96,7 @@ $Defaults = [ordered]@{
     BackgroundFps     = "Off"
     TlasFastTrace     = "On"
     SkipIntro         = "On"
+    PadFirstPerson    = "off"
     EnableLog         = "On"
     # Graphics tab (synced bidirectionally with data\7952987A\settings.ini)
     GfxPreset         = "Optimized"
@@ -427,6 +428,7 @@ function Load-Settings {
             }
             if ($cfg.Dlss5Mode -notin @("Native", "Off")) { $cfg.Dlss5Mode = "Off" }
             if ($cfg.FgBackend -notin @("streamline", "larp")) { $cfg.FgBackend = "streamline" }
+            if ($cfg.PadFirstPerson -notin @("off", "stick_clicks", "steam_grip")) { $cfg.PadFirstPerson = "off" }
         } catch {}
     }
     Read-TitleSettingsIniIntoCfg $cfg
@@ -473,6 +475,9 @@ $TabItems = @{
            Desc = "Limits the maximum in-game frame rate.`n`n• Unlimited — Recommended with NVIDIA Reflex and Frame Generation for the smoothest pacing.`n• 30 – 240 — Caps frame rate for quieter fans or steadier frame times." }
         @{ Key = "SkipIntro"; Label = "Skip Intro Movies"; Type = "Cycle"; Options = @("On", "Off");
            Desc = "Skips startup logo videos so you load straight into the title screen." }
+        @{ Section = "CONTROLS" }
+        @{ Key = "PadFirstPerson"; Label = "First-Person Shortcut"; Type = "Cycle"; Options = @("off", "stick_clicks", "steam_grip");
+           Desc = "Controller shortcut to toggle First-Person view (keyboard F6 always toggles First-Person).`n`n• Off — Recommended. Keeps L3 + R3 free for the in-game Focus ability.`n• stick_clicks — Pressing L3 + R3 together toggles First-Person.`n• steam_grip — Uses Steam controller grip paddles to toggle First-Person." }
     )
     "GRAPHICS" = @(
         @{ Section = "PRESET" }
@@ -1535,6 +1540,7 @@ $LaunchAction = {
         "LARP_LARGE_PAGES"          = "1"
         "LARP_MOVIE_GATE"           = "0"
         "LARP_MENU_FG_PAUSE"        = "0"
+        "LARP_PAD_FIRST_PERSON"     = $c.PadFirstPerson
         "LARP_OPUS"                 = "lib"
         "LARP_QOS"                  = "high"
         "LARP_MOUSE_SMOOTH"         = "auto"
