@@ -1,6 +1,0 @@
-LarpSandwich v1.1 - Windows x64
-Base: larp-more-better v0.7.0-experimental (commit e6c0b959)
-Toolchain: Rust 1.98.1 (x86_64-pc-windows-msvc)
-Build Profile: Cargo release (target-cpu=x86-64-v3)
-Build Date: 2026-12-18 00:57:48 -08:00
-larp.exe SHA-256: 1A71347A6D9EFB4452E0B37CB6CD986A0F0629D115C50041DB747A79D2BE066B

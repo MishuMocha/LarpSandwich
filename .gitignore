@@ -13,6 +13,7 @@ Run-AB-Benchmark.cmd
 Play-*.bat
 shader-names.txt
 release/
+BUILD.txt
 
 # Rust build outputs & PGO profiles
 source/target/
