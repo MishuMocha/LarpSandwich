@@ -6,7 +6,7 @@ Windows x64 compatibility and translation runtime for Xbox Series (GDK) titles, 
 
 [Download for Windows x64](https://github.com/MishuMocha/LarpSandwich/releases/latest) | [Release notes](https://github.com/MishuMocha/LarpSandwich/releases) | [GPL-3.0 Source](https://github.com/MishuMocha/LarpSandwich) | [Credits and build lineage](https://github.com/MishuMocha/LarpSandwich/blob/main/CREDITS.md)
 
-> **No proprietary title files, copyrighted game assets, or third-party vendor DLLs are included.** You must supply your own legally owned Xbox Series (GDK) title directory (and optional NVIDIA DLSS / Streamline, AMD FSR, or Intel XeSS libraries).
+> **No proprietary title files or copyrighted game assets are included.** You must supply your own legally owned Xbox Series (GDK) title directory. All required runtime libraries (`SDL3`, D3D12 Agility SDK, VC++ runtime, NVIDIA DLSS / Streamline, AMD FSR, and Intel XeSS / XeSS FG) are already bundled in the release zip; only `nvngx_dlssnr.dll` (optional, if you want to try experimental DLSS 5) is separate.
 
 ---
 
@@ -18,18 +18,22 @@ Windows x64 compatibility and translation runtime for Xbox Series (GDK) titles, 
   - **No AMD or Intel GPU testing:** FSR, Intel XeSS (SR + FG), and built-in MVFG are present in the launcher and runtime, but have **not** been tested on AMD or Intel hardware.
   - **Windows x64 only (`x86-64-v3` CPU required):** No Linux or Proton build is provided.
   - **Single portable binary:** No separate Zen 5 binary or built-in auto-updater.
-  - **No game assets or vendor DLLs included:** You must provide your own legally owned Xbox Series (GDK) title folder and optional vendor DLLs (`bin\dlss\`, `bin\streamline\`, `bin\fsr\`, `bin\xess\`).
+  - **No game files or DLSS 5 (`nvngx_dlssnr.dll`) included:** You must provide your own legally owned Xbox Series (GDK) title folder (and `nvngx_dlssnr.dll` in `bin\dlss\` only if you enable experimental DLSS 5 Neural Rendering).
   - **Experimental features are off by default:** DLSS 5 Neural Rendering, Reflex 2 Frame Warp, and Experimental RT are opt-in and may cause visual artifacts or instability depending on drivers and hardware.
 
 ---
 
 ## First install
 
-1. Extract the release (or clone this repository and build [`source/`](source/) per [CREDITS.md](CREDITS.md)) into a fresh folder.
-2. Place required third-party runtime DLLs (`SDL3.dll`, MSVC runtime, and optional NVIDIA DLSS / Streamline, AMD FSR, or Intel XeSS libraries) in `bin\` (`bin\dlss\`, `bin\streamline\`, `bin\fsr\`, `bin\xess\`).
-   - **Intel XeSS & XeSS Frame Generation (2x–4x)** works when `libxess.dll`, `libxess_fg.dll`, and `libxell.dll` (Intel XeSS SDK 3.0) are placed in `bin\xess\`.
-3. Open `LarpSandwich.exe` and go to **PERFORMANCE → Game Installation Folder → BROWSE** to select your legally owned Xbox Series (GDK) title directory (containing `MicrosoftGame.config` or `game_scarlett_master.exe`).
-4. Pick a graphics preset on the **GRAPHICS** tab (for example **Optimized**, **Smooth 30+**, **8GB Quality**, or **6GB Survival** depending on your GPU) and click **PLAY**.
+What you need:
+- Your own legally owned Xbox Series (GDK) title directory
+- Up-to-date GPU drivers ([NVIDIA](https://www.nvidia.com/drivers), [AMD](https://www.amd.com/en/support), or [Intel](https://www.intel.com/content/www/us/en/download-center/home.html))
+- *(Optional)* `nvngx_dlssnr.dll` placed in `bin\dlss\` only if you want to test experimental DLSS 5 Neural Rendering
+
+Steps:
+1. Download and extract the release zip into a fresh folder — `SDL3`, D3D12 Agility SDK, VC++ runtime, NVIDIA DLSS / Streamline, AMD FSR, and Intel XeSS (SR + FG 2x–4x) are already bundled inside `bin\`. *(If you build from source via `git clone` per [CREDITS.md](CREDITS.md), obtain those redistributable runtime DLLs from their upstream SDKs listed in [`THIRD-PARTY.txt`](source/packaging/frontier-launcher/THIRD-PARTY.txt).)*
+2. Open `LarpSandwich.exe` and go to **PERFORMANCE → Game Installation Folder → BROWSE** to select your legally owned Xbox Series (GDK) title directory (containing `MicrosoftGame.config` or `game_scarlett_master.exe`).
+3. Pick a graphics preset on the **GRAPHICS** tab (for example **Optimized**, **Smooth 30+**, **8GB Quality**, or **6GB Survival** depending on your GPU) and click **PLAY**.
 
 ### In-game controls
 
