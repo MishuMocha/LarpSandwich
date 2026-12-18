@@ -28,7 +28,7 @@ Windows x64 compatibility and translation runtime for Xbox Series (GDK) titles, 
 1. Extract the release (or clone this repository and build [`source/`](source/) per [CREDITS.md](CREDITS.md)) into a fresh folder.
 2. Place required third-party runtime DLLs (`SDL3.dll`, MSVC runtime, and optional NVIDIA DLSS / Streamline, AMD FSR, or Intel XeSS libraries) in `bin\` (`bin\dlss\`, `bin\streamline\`, `bin\fsr\`, `bin\xess\`).
    - **Intel XeSS & XeSS Frame Generation (2x–4x)** works when `libxess.dll`, `libxess_fg.dll`, and `libxell.dll` (Intel XeSS SDK 3.0) are placed in `bin\xess\`.
-3. Open `LarpSandwich.exe` (which launches [`launcher/LarpSandwich-Launcher.ps1`](launcher/LarpSandwich-Launcher.ps1)) and go to **PERFORMANCE → Game Installation Folder → BROWSE** to select your legally owned Xbox Series (GDK) title directory (containing `MicrosoftGame.config` or `game_scarlett_master.exe`).
+3. Open `LarpSandwich.exe` and go to **PERFORMANCE → Game Installation Folder → BROWSE** to select your legally owned Xbox Series (GDK) title directory (containing `MicrosoftGame.config` or `game_scarlett_master.exe`).
 4. Pick a graphics preset on the **GRAPHICS** tab (for example **Optimized**, **Smooth 30+**, **8GB Quality**, or **6GB Survival** depending on your GPU) and click **PLAY**.
 
 ### In-game controls
@@ -51,7 +51,7 @@ Windows x64 compatibility and translation runtime for Xbox Series (GDK) titles, 
 ## Features
 
 ### Launcher, HUD & Controls
-- **Desktop Launcher ([`LarpSandwich-Launcher.ps1`](launcher/LarpSandwich-Launcher.ps1) via `LarpSandwich.exe`)**: Auto-detects monitor resolution, recommended VRAM card budget, and CPU thread count; syncs with `settings.ini`; includes offline shader precompilation and 12 graphics presets.
+- **Desktop Launcher (`LarpSandwich.exe`)**: Auto-detects monitor resolution, recommended VRAM card budget, and CPU thread count; syncs with `settings.ini`; includes offline shader precompilation and 12 graphics presets.
 - **In-Game F9 & F10 Menus**: Performance overlay with FPS / 1% low / MAX FPS / VRAM pool breakdown on **F9**, plus live quick settings on **F10**.
 - **Camera & Gameplay QoL**: Mouse-wheel sniper scope zoom without accidentally opening the phone, separate 1P/3P on-foot and vehicle FOV sliders, head-turn mouse smoothing (`LARP_MOUSE_SMOOTH=auto`), TrueKeys keyboard improvements, and live crowd/traffic scaling.
 
@@ -93,9 +93,20 @@ Windows x64 compatibility and translation runtime for Xbox Series (GDK) titles, 
 
 ---
 
-## Integrity and credits
+## License and credits
 
-- Licensed under **GPL-3.0-or-later** — see [`LICENSE.txt`](LICENSE.txt).
-- Upstream lineage: [`larp-frontier`](https://git.gtahub.st/cuddlyblanket/larp-frontier) by CuddlyBlanket → [`larp-more-better`](https://github.com/larp-more-better/larp-more-better) (`0.7.0-experimental`, commit `e6c0b959`).
-- Full contributor credits and exact source build instructions are in [`CREDITS.md`](CREDITS.md).
-- Engine Rust workspace is in [`source/`](source/) (`Cargo.toml`, `crates/`, `apps/`) and the Windows PowerShell launcher is [`launcher/LarpSandwich-Launcher.ps1`](launcher/LarpSandwich-Launcher.ps1) (launched via [`launcher/stub/`](launcher/stub/) → `LarpSandwich.exe`).
+LarpSandwich is licensed under **GPL-3.0-or-later**. Third-party runtime libraries retain their upstream notices (see [`THIRD-PARTY.txt`](source/packaging/frontier-launcher/THIRD-PARTY.txt)). Each binary release is published alongside equivalent access to the complete corresponding source for that build—including engine sources ([`source/`](source/)), shader replacements, and launcher sources ([`launcher/`](launcher/)). See [`LICENSE.txt`](LICENSE.txt) and [GPLv3 section 6](https://www.gnu.org/licenses/gpl-3.0.html#section6).
+
+- **larp-frontier**, by CuddlyBlanket and contributors (`GPL-3.0-or-later`), provides the original Xbox Series (GDK) translation runtime, HLE layer, D3D12 translator, and native shader compiler. [`larp-frontier`](https://git.gtahub.st/cuddlyblanket/larp-frontier).
+- **Larp More Better (LMB `0.7.0-experimental`, commit `e6c0b959`)** provides the direct source base for this build, including native `insertq` SSE2 thunks, background VRAM trimming (`LARP_VRAM_TRIM`), `E_OUTOFMEMORY` emergency reclaim and retry (`LARP_COMMIT_GIVE_BACK`), `ownedslab` / `placedrt` memory sharing, the DLSS reactive/transparency mask combiner, native DLSS 5 Neural Rendering (`LARP_DLSS_NR`), pause-menu settings & exit, achievements, AVX2+FMA convolution DSP, and `shader_tune_table.json`. [`larp-more-better`](https://github.com/larp-more-better/larp-more-better).
+- **VODKA (`v0.7.6` / `v0.7.7`)**, by skuza-oss and contributors, provided recycled GPU timestamp query pools, live VRAM cleanup, fallback upscaler cleanup while Ray Reconstruction is active, and per-pool heap locking / shared CB pool foundations.
+- **LarpCeption** contributed live in-game DLSS 5 Neural Rendering menu controls, TrueKeys keyboard handling, and the WPF launcher & HUD foundation.
+- **Kelvaroq (`0.3.1`)** provided 14 optimized HLSL shader passes (volumetrics, clouds, lighting, final composite), mesh early-output pruning, and background GPU memory cleanup.
+- **Darner** provided GPU-side UAV write retention (`wcnoback`) and automatic Frame Generation gating during full-screen Bink video cutscenes (`LARP_MOVIE_GATE`).
+- **Delusion (`2.0.0-rc.1`)** provided the 32-shard ray-tracing acceleration-structure prebuild cache (`rt::opt`) reducing multi-threaded lock contention.
+- **bandaid (`0.0.1`)** provided native `libopus` audio decoding (`LARP_OPUS`, with pure-Rust `opus-pure` fallback), high Windows process QoS (`LARP_QOS`), and physical-core-first thread scheduling.
+- **VIctory Suspect (`v1.0`)** provided adaptive DirectStorage staging buffer headroom (`128` MiB on 20+ GiB RAM systems, `64` MiB on 14+ GiB).
+- **DarlingLucia (`v2.4.20`)** provided dry DSP audio reverb mode (`LARP_DSP_CONVOLVE=dry`), separate 1P/3P on-foot and vehicle FOV sliders, live crowd/traffic scaling, and the mouse-wheel sniper scope zoom fix.
+- **Fidelity** provided the Raw Reflections bypass for sharper DLSS Ray Reconstruction, pixel-shader branch mip preservation (`LARP_QUAD_BRANCHES`), and 25 RT sun & local-light shadow DXIL shaders in `bin/shader-replace/`.
+
+See [`CREDITS.md`](CREDITS.md) for third-party library notices and step-by-step instructions to build `larp.exe` and `LarpSandwich.exe` from source.

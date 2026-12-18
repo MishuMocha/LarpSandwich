@@ -16,7 +16,7 @@ public static class LarpTaskbarIcon {
 } catch {}
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Root = if ((Split-Path -Leaf $ScriptDir) -ieq "launcher") { Split-Path -Parent $ScriptDir } else { $ScriptDir }
+$Root = if ($env:LARPSANDWICH_ROOT -and (Test-Path $env:LARPSANDWICH_ROOT)) { $env:LARPSANDWICH_ROOT } elseif ((Split-Path -Leaf $ScriptDir) -ieq "launcher") { Split-Path -Parent $ScriptDir } else { $ScriptDir }
 $Bin = Join-Path $Root "bin"
 $SettingsPath = Join-Path $Root "launcher-settings.json"
 $GameDirFile = Join-Path $Root "game-dir.txt"
