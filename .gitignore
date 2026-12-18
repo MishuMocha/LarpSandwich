@@ -12,6 +12,7 @@ LarpSandwich-Benchmark-Report.html
 Run-AB-Benchmark.cmd
 Play-*.bat
 shader-names.txt
+release/
 
 # Rust build outputs & PGO profiles
 source/target/
