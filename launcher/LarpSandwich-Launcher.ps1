@@ -85,6 +85,7 @@ $Defaults = [ordered]@{
     Dlss5LocalTone    = 0
     Dlss5Skin         = 100
     CardBudget        = (Get-RecommendedCardBudget)
+    CacheDir          = ""
     PlaceCapPct       = 40
     CardCopyMb        = 384
     AliasShare        = "On"
@@ -433,9 +434,16 @@ function Load-Settings {
     return $cfg
 }
 
+function Get-EffectiveCacheDir {
+    $d = if ($script:Cfg -and $script:Cfg.CacheDir) { $script:Cfg.CacheDir.Trim() } else { "" }
+    if ($d) { return $d }
+    if ($env:LOCALAPPDATA -match '[^\x00-\x7F]') { return (Join-Path $Root "cache-v06") }
+    return (Join-Path $env:LOCALAPPDATA "larp\cache-v06")
+}
+
 function Load-GameDir {
     if (Test-Path $GameDirFile) {
-        $d = (Get-Content $GameDirFile -Raw).Trim()
+        $d = (Get-Content $GameDirFile -Raw -Encoding UTF8).Trim()
         if ($d) { return $d }
     }
     foreach ($cand in @((Join-Path $Root "game"), (Join-Path (Split-Path $Root -Parent) "game"))) {
@@ -584,7 +592,9 @@ $TabItems = @{
            Desc = "Records periodic frame-rate, CPU timing, and VRAM diagnostics during gameplay for troubleshooting." }
         @{ Section = "MAINTENANCE" }
         @{ Key = "_PrecompileOffline"; Label = "Precompile Shader Cache"; Type = "Action"; ActionText = "PRECOMPILE";
-           Desc = "Runs an offline pass to precompile all shaders into the cache and exits automatically when finished." }
+           Desc = "Precompiles cached pipeline recipes in a visible console window and pauses to close when finished.`n`nNote: Run the game at least once first so the pipeline catalog exists in your cache folder." }
+        @{ Key = "_BrowseCache"; Label = "Shader Cache Folder"; Type = "Action"; ActionText = "BROWSE";
+           Desc = "Select a custom folder for compiled shaders (useful if your Windows username contains non-English/Cyrillic characters or you want the cache on another drive)." }
         @{ Key = "_BrowseGame"; Label = "Game Installation Folder"; Type = "Action"; ActionText = "BROWSE";
            Desc = "Select the folder where your game files are installed." }
     )
@@ -1012,7 +1022,7 @@ $TabIdleBg      = [System.Windows.Media.BrushConverter]::new().ConvertFromString
 
 function Save-Settings {
     $script:Cfg | ConvertTo-Json -Depth 3 | Set-Content -Path $SettingsPath -Encoding UTF8
-    if ($script:GameDir) { Set-Content -Path $GameDirFile -Value $script:GameDir -NoNewline -Encoding ASCII }
+    if ($script:GameDir) { Set-Content -Path $GameDirFile -Value $script:GameDir -NoNewline -Encoding UTF8 }
     Sync-TitleSettingsIni
     $TxtStatus.Text = "Settings saved."
 }
@@ -1246,6 +1256,17 @@ function Run-RowAction($item) {
             Save-Settings
             Update-ExtraInfo
         }
+    } elseif ($item.Key -eq "_BrowseCache") {
+        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+        $dlg.Description = "Select Shader Cache Folder (ASCII/English path recommended)"
+        $dlg.ShowNewFolderButton = $true
+        $curCache = Get-EffectiveCacheDir
+        if (Test-Path $curCache) { $dlg.SelectedPath = $curCache }
+        if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+            $script:Cfg.CacheDir = $dlg.SelectedPath
+            Save-Settings
+            $TxtStatus.Text = "Shader cache folder set: $($script:Cfg.CacheDir)"
+        }
     } elseif ($item.Key -eq "_PrecompileOffline") {
         & $LaunchOfflinePrecompile
     }
@@ -1460,19 +1481,26 @@ $BtnLog.Add_Click({
 
 $LaunchAction = {
     Save-Settings
+    if (Get-Process -Name "larp" -ErrorAction SilentlyContinue) {
+        [System.Windows.MessageBox]::Show("larp.exe is already running.`n`nClose the running game or end larp.exe in Task Manager before launching again.", "Already Running") | Out-Null
+        return
+    }
     $gameExe = Join-Path $script:GameDir "game_scarlett_master.exe"
     if (-not (Test-Path $gameExe)) {
-        [System.Windows.MessageBox]::Show("Could not find game_scarlett_master.exe in:`n$($script:GameDir)`n`nGo to PERFORMANCE -> Game Folder to select it.", "Game Not Found") | Out-Null
+        [System.Windows.MessageBox]::Show("Could not find game_scarlett_master.exe in:`n$($script:GameDir)`n`nGo to PERFORMANCE -> Game Installation Folder to select it.", "Game Not Found") | Out-Null
         return
     }
     $dataDir = Join-Path $Root "data"
     $logsDir = Join-Path $Root "logs"
-    New-Item -ItemType Directory -Force -Path $dataDir, $logsDir | Out-Null
+    $cacheDir = Get-EffectiveCacheDir
+    New-Item -ItemType Directory -Force -Path $dataDir, $logsDir, $cacheDir | Out-Null
 
     $c = $script:Cfg
+    $logFile = Join-Path $logsDir "play.log"
+    $binExe = Join-Path $Bin "larp.exe"
     $envMap = [ordered]@{
         "LARP_GAME_DIR"             = $script:GameDir
-        "LARP_CACHE_DIR"            = (Join-Path $env:LOCALAPPDATA "larp\cache-v06")
+        "LARP_CACHE_DIR"            = $cacheDir
         "LARP_DATA_DIR"             = $dataDir
         "LARP_SDL_PATH"             = $Bin
         "LARP_DLSS_PATH"            = (Join-Path $Bin "dlss")
@@ -1511,75 +1539,44 @@ $LaunchAction = {
         "LARP_QOS"                  = "high"
         "LARP_MOUSE_SMOOTH"         = "auto"
         "LARP_LOG"                  = $(if ($c.EnableLog -eq "On") { "info" } else { "warn" })
+        "LARP_BIN_EXE"              = $binExe
+        "LARP_GAME_EXE"             = $gameExe
+        "LARP_LOG_OUT"              = $logFile
     }
 
-    $runner = Join-Path $logsDir "_launch_current.cmd"
-    $lines = New-Object System.Collections.Generic.List[string]
-    $lines.Add("@echo off")
-    $lines.Add("setlocal")
-    foreach ($k in $envMap.Keys) {
-        $v = $envMap[$k]
-        if ($v -ne "") { $lines.Add("set `"$k=$v`"") }
-    }
-    $lines.Add("cd /d `"$Bin`"")
-    $logFile = Join-Path $logsDir "play.log"
     $streamArg = if ($c.GfxPreset -eq "6GB Survival") { " --stream-budget 2560" } elseif ($c.GfxPreset -eq "8GB Quality") { " --stream-budget 3584" } else { "" }
-    $lines.Add("`"$Bin\larp.exe`" run `"$gameExe`" --execute --console $($c.Console) --card-budget $($c.CardBudget)$streamArg -- -skipToIIS 1>`"$logFile`" 2>&1")
-    $lines.Add("endlocal")
-    Set-Content -Path $runner -Value $lines -Encoding ASCII
-
-    $TxtStatus.Text = "Launching LarpSandwich..."
+    $TxtStatus.Text = "Launching LarpSandwich (cache: $cacheDir)..."
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = "cmd.exe"
-    $psi.Arguments = "/c `"$runner`""
+    $psi.Arguments = "/d /c `"`"%LARP_BIN_EXE%`" run `"%LARP_GAME_EXE%`" --execute --console $($c.Console) --card-budget $($c.CardBudget)$streamArg -- -skipToIIS 1>`"%LARP_LOG_OUT%`" 2>&1`""
     $psi.WorkingDirectory = $Bin
     $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
     $psi.CreateNoWindow = $true
     $psi.UseShellExecute = $false
+    foreach ($k in $envMap.Keys) {
+        $v = $envMap[$k]
+        if ($v -ne "") { $psi.EnvironmentVariables[$k] = [string]$v }
+    }
     [void][System.Diagnostics.Process]::Start($psi)
 }
 $LaunchOfflinePrecompile = {
     Save-Settings
-    $gameExe = Join-Path $script:GameDir "game_scarlett_master.exe"
-    if (-not (Test-Path $gameExe)) {
-        [System.Windows.MessageBox]::Show("Could not find game_scarlett_master.exe in:`n$($script:GameDir)`n`nSelect your Game Folder first.", "Game Not Found") | Out-Null
+    if (Get-Process -Name "larp" -ErrorAction SilentlyContinue) {
+        [System.Windows.MessageBox]::Show("larp.exe is already running.`n`nClose the running game before precompiling shaders.", "Already Running") | Out-Null
         return
     }
-    $dataDir = Join-Path $Root "data"
-    $logsDir = Join-Path $Root "logs"
-    New-Item -ItemType Directory -Force -Path $dataDir, $logsDir | Out-Null
-    $c = $script:Cfg
-    $runner = Join-Path $logsDir "_preload_offline.cmd"
-    $logFile = Join-Path $logsDir "preload.log"
-    $lines = @(
-        "@echo off",
-        "setlocal",
-        "set `"LARP_GAME_DIR=$($script:GameDir)`"",
-        "set `"LARP_CACHE_DIR=$(Join-Path $env:LOCALAPPDATA 'larp\cache')`"",
-        "set `"LARP_DATA_DIR=$dataDir`"",
-        "set `"LARP_SHADER_REPLACE=$(Join-Path $Bin 'shader-replace')`"",
-        "set `"LARP_SDL_PATH=$Bin`"",
-        "set `"LARP_DLSS_PATH=$(Join-Path $Bin 'dlss')`"",
-        "set `"LARP_STREAMLINE_DIR=$(Join-Path $Bin 'streamline')`"",
-        "set `"LARP_FSR_PATH=$(Join-Path $Bin 'fsr')`"",
-        "set `"LARP_PRELOAD=1`"",
-        "set `"LARP_PRELOAD_MODE=all`"",
-        "set `"LARP_PRELOAD_THREADS=14`"",
-        "set `"LARP_COMPUTE_COMPILE_MAX=6`"",
-        "set `"LARP_LOG=info`"",
-        "cd /d `"$Bin`"",
-        "`"$Bin\larp.exe`" run `"$gameExe`" --execute --console $($c.Console) --card-budget $($c.CardBudget) -- -skipToIIS 1>`"$logFile`" 2>&1",
-        "endlocal"
-    )
-    Set-Content -Path $runner -Value $lines -Encoding ASCII
-    $TxtStatus.Text = "Started offline full shader precompile (logging to logs\preload.log; exits when done)."
+    $binExe = Join-Path $Bin "larp.exe"
+    $cacheDir = Get-EffectiveCacheDir
+    New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+    $TxtStatus.Text = "Started shader precompiler (cache: $cacheDir)."
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = "cmd.exe"
-    $psi.Arguments = "/c `"$runner`""
+    $psi.FileName = "powershell.exe"
+    $psi.Arguments = "-NoProfile -Command `"& `$env:LARP_BIN_EXE precompile --cache-dir `$env:LARP_CACHE_DIR; Write-Host ''; Read-Host 'Precompile finished. Press Enter to close'`""
     $psi.WorkingDirectory = $Bin
-    $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
-    $psi.CreateNoWindow = $true
     $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $false
+    $psi.EnvironmentVariables["LARP_BIN_EXE"] = $binExe
+    $psi.EnvironmentVariables["LARP_CACHE_DIR"] = $cacheDir
     [void][System.Diagnostics.Process]::Start($psi)
 }
 
