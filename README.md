@@ -97,6 +97,16 @@ Steps:
 
 ---
 
+## Optional ReShade Presets (RealCam & Vice City Evolved)
+
+Both custom shaders (`RealCam_Bodycam.fx` and `ViceCityEvolved.fx`) and their presets (`RealCam.ini` and `ViceCityEvolved.ini`) are available in [`reshade-presets/`](reshade-presets/) (and as `LarpSandwich-ReShade-Presets.zip` on the Releases page). Both shaders are 100% self-contained and only require standard `ReShade.fxh`.
+
+1. Download and run the official **ReShade** installer from https://reshade.me, choose **DirectX 12**, and point it at `bin\larp.exe`.
+2. Copy `reshade-presets\Shaders\*.fx` into `bin\reshade-shaders\Shaders\` and copy `RealCam.ini` / `ViceCityEvolved.ini` into `bin\`.
+3. Launch via `LarpSandwich.exe`, press **Home** in-game to open ReShade, and select either **`RealCam.ini`** or **`ViceCityEvolved.ini`**.
+
+---
+
 ## License and credits
 
 LarpSandwich is licensed under **GPL-3.0-or-later**. Third-party runtime libraries retain their upstream notices (see [`THIRD-PARTY.txt`](source/packaging/frontier-launcher/THIRD-PARTY.txt)). Each binary release is published alongside equivalent access to the complete corresponding source for that build—including engine sources ([`source/`](source/)), shader replacements, and launcher sources ([`launcher/`](launcher/)). See [`LICENSE.txt`](LICENSE.txt) and [GPLv3 section 6](https://www.gnu.org/licenses/gpl-3.0.html#section6).
