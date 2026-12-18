@@ -611,7 +611,7 @@ $TabItems = @{
         @{ Key = "_CredFidelity"; Label = "Fidelity"; Type = "Info"; Tag = "RT SHADOWS & CLARITY";
            Desc = "Ray-traced shadow, reflection, and texture-sampling visual upgrades.`n`n• Sharper DLSS Ray Reconstruction reflections by bypassing redundant pre-denoising spatial blur`n• Mip detail fix around pixel-shader branches so road normals and specular highlights stay clean`n• Upgraded RT sun shadows with real leaf/fence alpha cutouts and 4-ray supersampling above Low`n• Cleaner RT local-light shadows by fixing skipped 8-pixel denoiser columns at night" }
         @{ Key = "_CredCustom"; Label = "LarpSandwich"; Type = "Info"; Tag = "CUSTOM TUNING";
-           Desc = "Curated tuning, presets, and camera/HUD quality-of-life upgrades.`n`n• Profile-guided native build tuned for desktop gaming PCs`n• First-Person toggle remapped to F6 so F7 stays free for Menyoo`n• Restored Vice City F9 performance HUD with rolling AVG FPS, 1% Low, and MAX FPS`n• Curated Optimized, Smooth 30+, 6GB Survival, and 8GB Quality presets" }
+           Desc = "Curated tuning, presets, and camera/HUD quality-of-life upgrades.`n`n• Profile-guided native build tuned for desktop gaming PCs`n• First-Person toggle remapped to F6 so F7 stays free for Menyoo`n• Vice City F9 performance HUD (rolling AVG FPS, 1% Low, MAX FPS) & matching F10 settings menu`n• Curated Optimized, Smooth 30+, 6GB Survival, and 8GB Quality presets" }
     )
 }
 

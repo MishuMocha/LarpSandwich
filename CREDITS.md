@@ -21,7 +21,7 @@
 | **VIctory Suspect (`v1.0`)** | Streaming | Adaptive DirectStorage staging floor (`dstorage.rs`: 128 MiB on 20+ GiB RAM, 64 MiB on 14+ GiB) |
 | **DarlingLucia (`v2.4.20`)** | Camera, Population & Audio | Dry DSP reverb mode (`LARP_DSP_CONVOLVE=dry`), custom 1P/3P on-foot & vehicle FOV sliders (`fov.rs`), live crowd/traffic density scaling (`population.rs`), mouse-wheel sniper scope zoom fix (`scopezoom.rs`) |
 | **Fidelity** | RT Shadows & Clarity | Raw Reflections bypass for DLSS Ray Reconstruction (`rr_raw.rs`), pixel-shader branch mip fix (`LARP_QUAD_BRANCHES`), 25 RT sun & local-light shadow DXIL shaders in `bin/shader-replace/` |
-| **LarpSandwich** | HUD, Fixes & Packaging | Restored Vice City F9 card (`AVG fps` / `1% low` / `MAX fps`) & matching compact floating F10 box with live DLSS 5 controls, RR `GuideUndefined` pooled/alias guard in `dlss.rs`, `F6` First-Person hotkey (leaving `F7` free for Menyoo), head-turn mouse smoothing (`LARP_MOUSE_SMOOTH=auto`), universal hardware auto-detection, 12 curated presets, and portable `x86-64-v3` packaging |
+| **LarpSandwich** | HUD, Fixes & Packaging | Vice City F9 performance HUD (`AVG fps` / `1% low` / `MAX fps`) & matching compact floating F10 settings menu with live DLSS 5 controls, RR `GuideUndefined` pooled/alias guard in `dlss.rs`, `F6` First-Person hotkey (leaving `F7` free for Menyoo), head-turn mouse smoothing (`LARP_MOUSE_SMOOTH=auto`), universal hardware auto-detection, 12 curated presets, and portable `x86-64-v3` packaging |
 
 ---
 

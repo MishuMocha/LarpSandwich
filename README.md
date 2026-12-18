@@ -12,7 +12,7 @@ General-purpose Windows x64 compatibility and translation runtime for Xbox Serie
 
 ## Who This Build Is For & Current Limitations
 
-- **Who this is for:** Windows x64 players (primarily **NVIDIA RTX** users across 6 GB–16 GB+ GPUs) looking for an [`LMB 0.7.0-experimental`](https://github.com/larp-more-better/larp-more-better/releases) (`e6c0b959`) build with integrated community RT/shader/memory/camera patches, the restored Vice City F9/F10 HUDs, native DLSS 5 controls, and 12 curated presets out of the box.
+- **Who this is for:** Windows x64 players (primarily **NVIDIA RTX** users across 6 GB–16 GB+ GPUs) looking for an [`LMB 0.7.0-experimental`](https://github.com/larp-more-better/larp-more-better/releases) (`e6c0b959`) build with integrated community RT/shader/memory/camera patches, a Vice City F9 performance HUD and F10 quick-settings menu, native DLSS 5 controls, and 12 curated presets out of the box.
 - **Testing caveat:** This build has **only been tested on a single Windows x64 NVIDIA RTX machine** so far. While `larp.exe` is compiled with a portable `-C target-cpu=x86-64-v3` target (no CPU-specific PGO) and the launcher auto-detects each user's monitor resolution, VRAM card budget, and CPU worker count, other hardware combinations are untested.
 - **What it lacks / known limitations:**
   - **No AMD or Intel GPU testing:** FSR, Intel XeSS (SR + FG), and built-in MVFG options are wired in the launcher and runtime, but have **not** been tested on AMD or Intel GPUs.
@@ -33,7 +33,7 @@ General-purpose Windows x64 compatibility and translation runtime for Xbox Serie
 
 ### In-game controls
 
-- **F9**: Cycle the restored **Vice City** performance HUD (Small → Detailed Card → Off). The Detailed Card shows GPU/resolution, upscaler/FG status, **FG pill**, 96-sample frame-time bar graph, rolling **AVG FPS / 1% Low / MAX FPS**, CPU time + draw calls, commit, segmented VRAM bar + pool breakdown, shared VRAM, and pipeline count.
+- **F9**: Cycle the **Vice City** performance HUD (Small → Detailed Card → Off). The Detailed Card shows GPU/resolution, upscaler/FG status, **FG pill**, 96-sample frame-time bar graph, rolling **AVG FPS / 1% Low / MAX FPS**, CPU time + draw calls, commit, segmented VRAM bar + pool breakdown, shared VRAM, and pipeline count.
 - **F10**: Open the compact floating **Vice City** quick-settings panel (styled to match the F9 card, including live **DLSS 5 Neural Rendering** controls).
 - **F6**: Toggle First-Person view (leaves **F7** free for Menyoo).
 - **Ctrl+F12**: Write a local privacy-scrubbed bug repro bundle (screenshot, location, latest committed save, configs, and logs).
@@ -51,7 +51,7 @@ General-purpose Windows x64 compatibility and translation runtime for Xbox Serie
 ## What's new in LarpSandwich
 
 ### HUD, Controls & Launcher
-- **Restored Vice City F9 & F10 HUDs**: Matching frosted dark-plum floating cards with sunset top bars — compact **F9** performance card (with **AVG FPS**, **1% low**, **MAX FPS**, draw calls, and VRAM pool breakdown) plus matching floating **F10** quick-settings box.
+- **Vice City F9 & F10 Menus**: Matching frosted dark-plum floating cards with sunset top bars — a compact **F9** performance HUD (with **AVG FPS**, **1% low**, **MAX FPS**, draw calls, and VRAM pool breakdown) and an **F10** quick-settings menu.
 - **WPF Desktop Launcher ([`LarpSandwich-Launcher.ps1`](launcher/LarpSandwich-Launcher.ps1) via `LarpSandwich.exe`)**: Auto-detects monitor resolution, recommended VRAM card budget, and CPU worker count; syncs bidirectionally with `settings.ini`; and includes per-setting descriptions, offline shader precompile, camera FOV / crowd / traffic controls, and curated presets.
 - **Sniper zoom & camera QoL** *(DarlingLucia v2.4.20)*: Mouse-wheel sniper scope zoom without accidentally opening the phone, separate 1P/3P on-foot and vehicle FOV sliders, mouse head-turn smoothing (`LARP_MOUSE_SMOOTH=auto`), and live crowd/traffic scaling.
 
