@@ -107,6 +107,17 @@ Both custom shaders (`RealCam_Bodycam.fx` and `ViceCityEvolved.fx`) and their pr
 
 ---
 
+## Mods
+
+`larp.exe` loads native `.dll` / `.asi` mods at startup from `LarpSandwich\mods\`, `bin\mods\`, and `%LOCALAPPDATA%\larp\mods\`.
+
+- Open the launcher's **MODS** tab and press **OPEN** to open (or create) the `mods` folder, drop your mod files in, then press **REFRESH**.
+- Each installed mod has an **ENABLED / DISABLED** button. Disabling renames the file to `<name>.disabled`, so nothing is deleted. Close the game before toggling.
+- **Load Mods → Off** starts the game with no mods (handy for checking whether a mod causes a crash).
+- A `winmm.dll` proxy beside `bin\larp.exe` (for example MFG Unlocker) loads separately and is shown under **Proxy DLLs**.
+
+---
+
 ## License and credits
 
 LarpSandwich is licensed under **GPL-3.0-or-later**. Third-party runtime libraries retain their upstream notices (see [`THIRD-PARTY.txt`](source/packaging/frontier-launcher/THIRD-PARTY.txt)). Each binary release is published alongside equivalent access to the complete corresponding source for that build—including engine sources ([`source/`](source/)), shader replacements, and launcher sources ([`launcher/`](launcher/)). See [`LICENSE.txt`](LICENSE.txt) and [GPLv3 section 6](https://www.gnu.org/licenses/gpl-3.0.html#section6).

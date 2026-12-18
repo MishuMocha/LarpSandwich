@@ -97,6 +97,14 @@ $Defaults = [ordered]@{
     TlasFastTrace     = "On"
     SkipIntro         = "On"
     PadFirstPerson    = "off"
+    MouseSmooth       = "auto"
+    DsHaptics         = "On"
+    DsSpeaker         = "Off"
+    DsPoliceRadio     = "Off"
+    WeatherFix        = "Off"
+    ModLoader         = "On"
+    TreeTessFix       = "pending"
+    HeatHaze          = "On"
     EnableLog         = "On"
     # Graphics tab (synced bidirectionally with data\7952987A\settings.ini)
     GfxPreset         = "Optimized"
@@ -429,9 +437,19 @@ function Load-Settings {
             if ($cfg.Dlss5Mode -notin @("Native", "Off")) { $cfg.Dlss5Mode = "Off" }
             if ($cfg.FgBackend -notin @("streamline", "larp")) { $cfg.FgBackend = "streamline" }
             if ($cfg.PadFirstPerson -notin @("off", "stick_clicks", "steam_grip")) { $cfg.PadFirstPerson = "off" }
+            if ($cfg.MouseSmooth -notin @("auto", "off")) { $cfg.MouseSmooth = "auto" }
+            foreach ($k in @("DsHaptics", "DsSpeaker", "DsPoliceRadio", "WeatherFix", "ModLoader", "HeatHaze")) {
+                if ($cfg[$k] -notin @("On", "Off")) { $cfg[$k] = $Defaults[$k] }
+            }
         } catch {}
     }
     Read-TitleSettingsIniIntoCfg $cfg
+    # One-time migration (launcher v0.1.5): older PS5 Pro presets saved tree tessellation ON,
+    # which makes palm trees flicker. Reset it once; users can re-enable it on the GRAPHICS tab.
+    if ($cfg.TreeTessFix -ne "done") {
+        $cfg.GfxTreeTess = "off"
+        $cfg.TreeTessFix = "done"
+    }
     return $cfg
 }
 
@@ -460,7 +478,7 @@ $script:SelectedIndex = 0
 $script:RowControls = @()
 
 # Tab and setting definitions
-$TabOrder = @("DISPLAY", "GRAPHICS", "UPSCALING & RR", "DLSS 5", "PERFORMANCE", "CREDITS")
+$TabOrder = @("DISPLAY", "GRAPHICS", "UPSCALING & RR", "DLSS 5", "PERFORMANCE", "MODS", "CREDITS")
 
 $TabItems = @{
     "DISPLAY" = @(
@@ -478,6 +496,17 @@ $TabItems = @{
         @{ Section = "CONTROLS" }
         @{ Key = "PadFirstPerson"; Label = "First-Person Shortcut"; Type = "Cycle"; Options = @("off", "stick_clicks", "steam_grip");
            Desc = "Controller shortcut to toggle First-Person view (keyboard F6 always toggles First-Person).`n`n• Off — Recommended. Keeps L3 + R3 free for the in-game Focus ability.`n• stick_clicks — Pressing L3 + R3 together toggles First-Person.`n• steam_grip — Uses Steam controller grip paddles to toggle First-Person." }
+        @{ Key = "MouseSmooth"; Label = "Mouse Smoothing"; Type = "Cycle"; Options = @("auto", "off");
+           Desc = "Adaptive anti-judder smoothing for mouse camera movement.`n`n• Auto — Recommended. Smooths small head-turn jitter without adding noticeable lag.`n• Off — Raw mouse input." }
+        @{ Key = "DsHaptics"; Label = "DualSense Haptics"; Type = "Cycle"; Options = @("On", "Off");
+           Desc = "Plays the game's haptic effects on a DualSense controller's actuators (only applies when a DualSense is connected)." }
+        @{ Key = "DsSpeaker"; Label = "DualSense Speaker"; Type = "Cycle"; Options = @("Off", "On");
+           Desc = "Sends the game's controller-speaker sounds to the DualSense's built-in speaker.`n`n• Off — Recommended. Those sounds play through your normal speakers / headset.`n• On — Those sounds play from the controller instead (and are not heard on your PC audio)." }
+        @{ Key = "DsPoliceRadio"; Label = "Police Radio on Controller"; Type = "Cycle"; Options = @("Off", "On");
+           Desc = "Plays police scanner chatter from the DualSense speaker (requires DualSense Speaker = On).`n`n• Off — Recommended. Police radio plays in-game through your normal audio.`n• On — Police radio plays only from the controller." }
+        @{ Section = "WORLD" }
+        @{ Key = "WeatherFix"; Label = "Dynamic Weather / Rain Fix"; Type = "Cycle"; Options = @("Off", "On");
+           Desc = "Community fix for weather transitions and seasonal weather schedules (rain and storms progressing and clearing properly).`n`n• Off — The game's original weather behavior.`n• On — Enables the weather progression fix (experimental)." }
     )
     "GRAPHICS" = @(
         @{ Section = "PRESET" }
@@ -515,12 +544,16 @@ $TabItems = @{
            Desc = "Controls ocean, canal, and pool wave simulation detail." }
         @{ Key = "GfxTrees"; Label = "Tree Quality"; Type = "Cycle"; Options = @("default", "low", "medium", "high", "ultra");
            Desc = "Controls tree mesh detail and transition distance. Default is recommended to keep palm tree transitions seamless." }
+        @{ Key = "GfxTreeTess"; Label = "Tree Tessellation"; Type = "Cycle"; Options = @("off", "on");
+           Desc = "Adds tessellated geometry detail to tree trunks and branches.`n`n• Off — Recommended. Avoids palm tree and foliage flickering.`n• On — Known to make palm trees and ferns flicker, and adds GPU load. Restart required." }
         @{ Key = "GfxImposters"; Label = "Distant Foliage"; Type = "Cycle"; Options = @("default", "low", "medium", "high", "ultra");
            Desc = "Controls the quality of distant tree and skyline stand-ins. Default is recommended for smooth distance transitions." }
         @{ Key = "GfxDof"; Label = "Depth of Field"; Type = "Cycle"; Options = @("on", "off", "default");
            Desc = "Toggles cinematic background blur.`n`n• On — Keeps the game's standard lens blur at long distances.`n• Off — Removes distance blur so the entire skyline stays crisp and in focus." }
         @{ Key = "GfxVignette"; Label = "Vignette"; Type = "Cycle"; Options = @("on", "off");
            Desc = "Toggles the darkened lens border around the edges of the screen.`n`n• On — Keeps the game's default edge darkening.`n• Off — Strips the vignette for a cleaner, evenly lit frame." }
+        @{ Key = "HeatHaze"; Label = "Heat Haze"; Type = "Cycle"; Options = @("On", "Off");
+           Desc = "Toggles the shimmering heat distortion above roads and hot surfaces.`n`n• On — The game's default heat shimmer.`n• Off — Removes the distortion for a steadier, clearer distant view.`n`nNote: Some players see more visible dithering on distant trees and hair with Heat Haze off. If that happens, turn it back On." }
         @{ Key = "GfxMotionBlur"; Label = "Motion Blur"; Type = "Cycle"; Options = @("off", "on", "default");
            Desc = "Controls camera and high-speed movement blur." }
         @{ Key = "GfxSharpening"; Label = "Image Sharpening"; Type = "Cycle"; Options = @("off", "0.1", "0.2", "0.3", "0.5", "0.7", "1");
@@ -638,7 +671,7 @@ function Get-PresetDescription($preset) {
             return "SMOOTH 30+ — LOCKED 30+ BASE / 60+ FG TARGET`n`nIdentical to Optimized with the three heaviest skyline GPU costs trimmed for consistently smooth city driving.`n`n• Profile & Upscaling — Series X · DLSS 4.5 (Preset L) Balanced · Ray Reconstruction On · DLSS 5 Off`n• Horizon Speedups — Stock Series X GI (Medium) · Stock 512×256 Water Reflection Pass · VRS On`n• Visuals Kept — Ultra Textures · High Reflections, Lighting, BVH, POM, SSS & Fur · Medium Sun Shadows · Depth of Field Off · Tree Tessellation Off"
         }
         "PS5 Pro" {
-            return "PS5 PRO — UPDATED COMMUNITY REFERENCE (FIXED SHADOWS)`n`nUpdated community PS5 Pro configuration with High Soft Shadows, High Volumetrics & Water, and DOF/Vignette Off.`n`n• Profile & Upscaling — Series X · DLSS Quality · Ray Reconstruction On`n• Visuals — Ultra BVH · High GI, Reflections, Lighting, Volumetrics, Mirrors, Water, Textures, POM, SSS, Hair, Fur & Tessellation`n• Shadows & Streaming — High Soft Shadows + Low Sun/Local Shadows with High Grass, Long & Alpha Shadows · Medium Texture Streaming · VRS On · DOF & Vignette Off"
+            return "PS5 PRO — UPDATED COMMUNITY REFERENCE (FIXED SHADOWS)`n`nUpdated community PS5 Pro configuration with High Soft Shadows, High Volumetrics & Water, and DOF/Vignette Off.`n`n• Profile & Upscaling — Series X · DLSS Quality · Ray Reconstruction On`n• Visuals — Ultra BVH · High GI, Reflections, Lighting, Volumetrics, Mirrors, Water, Textures, POM, SSS, Hair, Fur & Tessellation · Tree Tessellation Off (prevents palm tree flicker)`n• Shadows & Streaming — High Soft Shadows + Low Sun/Local Shadows with High Grass, Long & Alpha Shadows · Medium Texture Streaming · VRS On · DOF & Vignette Off"
         }
         "Potato" {
             return "POTATO — MAXIMUM FPS & MINIMUM VRAM`n`nBuilt for maximum frame rate and the smallest possible memory footprint without lighting flicker.`n`n• Profile & Upscaling — Series S · DLSS Performance · Ray Reconstruction Off · DLSS 5 Off`n• Visuals — 2-level-down Textures · 0.25× Draw Distance · POM & SSS Off`n• Stability — Flicker-free Medium GI & Shadows · Tree Tessellation Off"
@@ -1101,7 +1134,7 @@ function Apply-GfxPreset($name) {
             GfxDirShadows = "low"; GfxLocalShadows = "low"; GfxRtDirShadows = "low"; GfxRtLocalShadows = "default"
             GfxVolumetrics = "high"; GfxTexStreaming = "medium"; GfxPom = "high"; GfxSss = "high"
             GfxDecals = "high"; GfxWaterWaves = "high"; GfxTrees = "default"; GfxImposters = "default"
-            GfxLodScale = "default"; GfxGrassLod = "default"; GfxTessellation = "high"; GfxTreeTess = "on"
+            GfxLodScale = "default"; GfxGrassLod = "default"; GfxTessellation = "high"; GfxTreeTess = "off"
             GfxWaterTess = "default"; GfxWaterQuality = "high"; GfxParticles = "high"; GfxMirrors = "high"
             GfxGrassShadows = "high"; GfxPartShadows = "on"; GfxSoftShadows = "high"
         }
@@ -1273,7 +1306,115 @@ function Run-RowAction($item) {
         }
     } elseif ($item.Key -eq "_PrecompileOffline") {
         & $LaunchOfflinePrecompile
+    } elseif ($item.Key -eq "_OpenMods") {
+        $modsDir = Join-Path $Root "mods"
+        New-Item -ItemType Directory -Force -Path $modsDir | Out-Null
+        Start-Process explorer.exe -ArgumentList "`"$modsDir`""
+        $TxtStatus.Text = "Opened mods folder: $modsDir"
+    } elseif ($item.Key -eq "_RefreshMods") {
+        Render-Rows
+        $TxtStatus.Text = "Mod list refreshed."
+    } elseif ($item.ContainsKey("ModPath")) {
+        Toggle-Mod $item.ModPath
     }
+}
+
+# --- Mods tab ------------------------------------------------------------------
+# larp.exe loads every .dll / .asi from these folders (deduplicated by file name).
+# Disabling renames a mod to "<name>.disabled" so the loader skips it.
+function Get-ModFolders {
+    $dirs = [ordered]@{ "LarpSandwich\mods" = (Join-Path $Root "mods"); "bin\mods" = (Join-Path $Bin "mods") }
+    if ($env:LOCALAPPDATA) { $dirs["%LOCALAPPDATA%\larp\mods"] = (Join-Path $env:LOCALAPPDATA "larp\mods") }
+    return $dirs
+}
+
+function Get-InstalledMods {
+    $mods = @()
+    $folders = Get-ModFolders
+    foreach ($label in $folders.Keys) {
+        $dir = $folders[$label]
+        if (-not (Test-Path -LiteralPath $dir)) { continue }
+        foreach ($f in (Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
+            if ($f.Name.StartsWith("._")) { continue }
+            if ($f.Name -notmatch '\.(dll|asi)(\.disabled)?$') { continue }
+            $enabled = -not $f.Name.EndsWith(".disabled", [StringComparison]::OrdinalIgnoreCase)
+            $mods += [pscustomobject]@{
+                Name    = $(if ($enabled) { $f.Name } else { $f.Name.Substring(0, $f.Name.Length - ".disabled".Length) })
+                Path    = $f.FullName
+                Folder  = $label
+                Enabled = $enabled
+                SizeKb  = [Math]::Max(1, [Math]::Round($f.Length / 1KB))
+                Date    = $f.LastWriteTime.ToString("yyyy-MM-dd")
+            }
+        }
+    }
+    return ,$mods
+}
+
+function Toggle-Mod($path) {
+    if (Get-Process -Name "larp" -ErrorAction SilentlyContinue) {
+        [System.Windows.MessageBox]::Show("larp.exe is running.`n`nClose the game before enabling or disabling mods.", "Game Running") | Out-Null
+        return
+    }
+    try {
+        $leaf = Split-Path -Leaf $path
+        if ($leaf.EndsWith(".disabled", [StringComparison]::OrdinalIgnoreCase)) {
+            $newLeaf = $leaf.Substring(0, $leaf.Length - ".disabled".Length)
+            $verb = "Enabled"
+        } else {
+            $newLeaf = "$leaf.disabled"
+            $verb = "Disabled"
+        }
+        $target = Join-Path (Split-Path -Parent $path) $newLeaf
+        if (Test-Path -LiteralPath $target) {
+            [System.Windows.MessageBox]::Show("Cannot rename: '$newLeaf' already exists in that folder.", "Mod Conflict") | Out-Null
+            return
+        }
+        Rename-Item -LiteralPath $path -NewName $newLeaf -ErrorAction Stop
+        $TxtStatus.Text = "$verb mod: $($newLeaf -replace '\.disabled$', '')"
+    } catch {
+        [System.Windows.MessageBox]::Show("Could not change mod:`n$($_.Exception.Message)", "Mod Error") | Out-Null
+    }
+    Render-Rows
+}
+
+function Get-ModsTabItems {
+    $folders = Get-ModFolders
+    $folderList = ($folders.Keys | ForEach-Object { "• $_ — $($folders[$_])" }) -join "`n"
+    $items = @(
+        @{ Section = "MOD LOADER" }
+        @{ Key = "ModLoader"; Label = "Load Mods"; Type = "Cycle"; Options = @("On", "Off");
+           Desc = "Loads native .dll / .asi mods when the game starts.`n`n• On — Loads every enabled mod from the mods folders.`n• Off — Starts the game with no mods (useful to check whether a mod is causing a crash).`n`nFolders scanned:`n$folderList" }
+        @{ Key = "_OpenMods"; Label = "Open Mods Folder"; Type = "Action"; ActionText = "OPEN";
+           Desc = "Opens the LarpSandwich\mods folder (it is created if missing).`n`nDrop .dll or .asi mod files here, then press REFRESH.`n`nAll folders scanned:`n$folderList" }
+        @{ Key = "_RefreshMods"; Label = "Refresh Mod List"; Type = "Action"; ActionText = "REFRESH";
+           Desc = "Rescans the mods folders after adding or removing files." }
+    )
+    $mods = Get-InstalledMods
+    $on = @($mods | Where-Object { $_.Enabled }).Count
+    $items += @{ Section = "INSTALLED MODS ($on enabled / $($mods.Count) total)" }
+    if ($mods.Count -eq 0) {
+        $items += @{ Key = "_NoMods"; Label = "No mods installed"; Type = "Info"; Tag = "EMPTY";
+                     Desc = "No .dll or .asi files were found.`n`nUse OPEN MODS FOLDER, drop your mod files in, then press REFRESH." }
+    }
+    $seen = @{}
+    foreach ($m in $mods) {
+        $dup = $m.Enabled -and $seen.ContainsKey($m.Name.ToLowerInvariant())
+        if ($m.Enabled -and -not $dup) { $seen[$m.Name.ToLowerInvariant()] = $m.Folder }
+        $note = if ($dup) { "`n`nWarning: another enabled mod with this file name is in '$($seen[$m.Name.ToLowerInvariant()])'. Only that one will load." } else { "" }
+        $items += @{
+            Key = "_Mod:$($m.Path)"; ModPath = $m.Path; Label = $m.Name; Type = "Action"
+            ActionText = $(if ($m.Enabled) { "ENABLED" } else { "DISABLED" })
+            Desc = "Folder: $($m.Folder)`nSize: $($m.SizeKb) KB   •   Modified: $($m.Date)`n`nStatus: $(if ($m.Enabled) { 'Enabled — loads at game start.' } else { 'Disabled — skipped by the loader.' })`n`nClick the button to $(if ($m.Enabled) { 'disable' } else { 'enable' }) this mod (renames the file; close the game first).$note"
+        }
+    }
+    $proxy = Join-Path $Bin "winmm.dll"
+    if (Test-Path -LiteralPath $proxy) {
+        $items += @{ Section = "PROXY DLLS" }
+        $items += @{ Key = "_Winmm"; Label = "winmm.dll (bin)"; Type = "Info"; Tag = "PROXY";
+                     Desc = "A winmm.dll proxy beside larp.exe is loaded first (for example MFG Unlocker).`n`nIt is not managed by this list; remove or rename it in the bin folder to stop it loading." }
+    }
+    return ,$items
 }
 
 function Render-Tabs {
@@ -1301,7 +1442,7 @@ function Render-Tabs {
 function Render-Rows {
     $RowsPanel.Children.Clear()
     $script:RowControls = @()
-    $items = $TabItems[$script:CurrentTab]
+    $items = if ($script:CurrentTab -eq "MODS") { Get-ModsTabItems } else { $TabItems[$script:CurrentTab] }
     $rowIdx = 0
 
     foreach ($item in $items) {
@@ -1536,14 +1677,20 @@ $LaunchAction = {
         "LARP_DSP_CONVOLVE"         = $(if ($c.GfxPreset -in @("Potato", "6GB Survival", "Low")) { "dry" } else { "" })
         "LARP_CROWD_DENSITY"        = $(if ($c.GfxPreset -eq "6GB Survival") { "0.25" } elseif ($c.GfxPreset -eq "Potato") { "0.50" } elseif ($c.GfxPreset -eq "8GB Quality") { "0.75" } else { "" })
         "LARP_TRAFFIC_DENSITY"      = $(if ($c.GfxPreset -eq "6GB Survival") { "0.25" } elseif ($c.GfxPreset -eq "Potato") { "0.50" } elseif ($c.GfxPreset -eq "8GB Quality") { "0.75" } else { "" })
-        "LARP_WEATHER_FIX"          = "0"
+        "LARP_WEATHER_FIX"          = $(if ($c.WeatherFix -eq "On") { "1" } else { "0" })
+        "LARP_DS_HAPTICS"           = $(if ($c.DsHaptics -eq "Off") { "0" } else { "" })
+        "LARP_DS_SPEAKER"           = $(if ($c.DsSpeaker -eq "On") { "1" } else { "0" })
+        "LARP_DS_POLICE_RADIO"      = $(if ($c.DsSpeaker -eq "On" -and $c.DsPoliceRadio -eq "On") { "1" } else { "0" })
         "LARP_LARGE_PAGES"          = "1"
         "LARP_MOVIE_GATE"           = "0"
         "LARP_MENU_FG_PAUSE"        = "0"
         "LARP_PAD_FIRST_PERSON"     = $c.PadFirstPerson
         "LARP_OPUS"                 = "lib"
         "LARP_QOS"                  = "high"
-        "LARP_MOUSE_SMOOTH"         = "auto"
+        "LARP_MOUSE_SMOOTH"         = $c.MouseSmooth
+        "LARP_NO_MODS"              = $(if ($c.ModLoader -eq "Off") { "1" } else { "" })
+        # Same three heatwave pipelines LMB skips for [graphics] heatwave = false (lmb_config.rs HEATWAVE_SKIP_HASHES).
+        "LARP_SKIP_PIPELINES"       = $(if ($c.HeatHaze -eq "Off") { "0ae87df57872cddb,a9f81cb27f8acf70,731a39171b568298" } else { "" })
         "LARP_LOG"                  = $(if ($c.EnableLog -eq "On") { "info" } else { "warn" })
         "LARP_BIN_EXE"              = $binExe
         "LARP_GAME_EXE"             = $gameExe
