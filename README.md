@@ -93,7 +93,7 @@ Steps:
 - **Frame Generation & Reflex 2 Frame Warp**: On the **UPSCALING & RR** tab, choose between **DLSS** (2x–6x, NVIDIA RTX with `streamline` or `larp` pacing), **Intel XeSS FG** (2x–4x with `bin\xess\libxess_fg.dll` + `libxell.dll`), **AMD FSR FG** (2x with `bin\fsr\`), or **MVFG** (built-in motion-vector FG up to 6x). Reflex 2 Frame Warp is experimental and off by default.
 - **DLSS 5 Neural Rendering**: Experimental native NGX implementation (`Off` or `Native`), controlled in the **DLSS 5** launcher tab and live in **F10** (`nvngx_dlssnr.dll` required when enabled). Off by default.
 - **Experimental RT**: Opt-in and off by default (`LARP_RT_EXPERIMENTAL`, `LARP_RT_GI_ULTRA`), because forcing unfinished title Ultra tiers can over-brighten interiors or cause artifacts.
-- **Replacement shaders (`bin\shader-replace\`)**: `shader_replace = auto` loads `.dxil` replacements from `bin\shader-replace\` when present and translates all other shaders natively.
+- **Replacement shaders (`bin\shader-replace\`)**: `shader_replace = auto` loads `.dxil` replacements from `bin\shader-replace\` when present and translates all other shaders natively. Their HLSL source and build flags are in [`source/shaders/replace/`](source/shaders/replace/).
 
 ---
 
@@ -121,6 +121,6 @@ LarpSandwich is licensed under **GPL-3.0-or-later**. Third-party runtime librari
 - **bandaid (`0.0.1`)** provided native `libopus` audio decoding (`LARP_OPUS`, with pure-Rust `opus-pure` fallback), high Windows process QoS (`LARP_QOS`), and physical-core-first thread scheduling.
 - **VIctory Suspect (`v1.0`)** provided adaptive DirectStorage staging buffer headroom (`128` MiB on 20+ GiB RAM systems, `64` MiB on 14+ GiB).
 - **DarlingLucia (`v2.4.20`)** provided dry DSP audio reverb mode (`LARP_DSP_CONVOLVE=dry`), separate 1P/3P on-foot and vehicle FOV sliders, live crowd/traffic scaling, and the mouse-wheel sniper scope zoom fix.
-- **Fidelity** provided the Raw Reflections bypass for sharper DLSS Ray Reconstruction, pixel-shader branch mip preservation (`LARP_QUAD_BRANCHES`), and 25 RT sun & local-light shadow DXIL shaders in `bin/shader-replace/`.
+- **Fidelity** provided the Raw Reflections bypass for sharper DLSS Ray Reconstruction, pixel-shader branch mip preservation (`LARP_QUAD_BRANCHES`), and 25 RT sun & local-light shadow shaders (HLSL source in [`source/shaders/replace/`](source/shaders/replace/), compiled to `bin/shader-replace/`).
 
 See [`CREDITS.md`](CREDITS.md) for third-party library notices and step-by-step instructions to build `larp.exe` and `LarpSandwich.exe` from source.

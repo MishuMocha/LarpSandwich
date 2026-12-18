@@ -1,15 +1,46 @@
-# Optional Shader Overrides
+# Replacement Shaders
 
-In v0.6.0 all title shaders (ray-query sites, non-RT compute/pixel/mesh rules, and HDR/vignette
-composites) are translated directly by `larp-shader` with zero shipped `.hlsl` replacements.
+Every `.dxil` shipped in `bin\shader-replace\` is built from the HLSL in this folder.
 
-This folder is kept as an optional local development hook:
+## What is here
 
-- Drop `<16-hex-hash>.<compute|pixel|vertex|mesh>.hlsl` (plus optional `.views` / `.interface`)
-  here, or point `LARP_SHADERS_DIR` at another directory, to have `apps/larp/build.rs` compile
-  external DXIL overrides into `target/shader-replace/`.
-- When no `.hlsl`, `.views`, or `.interface` files are present, `apps/larp/build.rs` skips `dxc`
-  and `DXC_6_10` cleanly with zero warnings.
-- At runtime, set `LARP_SHADER_REPLACE=<path>` (or `shader_replace = on` in `options.ini` when
-  using a local `bin\shader-replace` folder) to load external overrides; otherwise `larp` runs
-  strictly with translated shaders (`crates/larp-gpu/src/shader_replace.rs`).
+25 RT sun- and local-light-shadow compute shaders from the **Fidelity** build (GPL-3.0-or-later),
+plus the four headers they include:
+
+| File | Purpose |
+| --- | --- |
+| `<hash>.compute.hlsl` | Replacement for the title program with that 16-hex-digit hash |
+| `<hash>.compute.views` / `.interface` | Binding declarations shipped beside the matching `.dxil` |
+| `view_heap_layout.hlsli` | Descriptor heap layout (null slot, view limit, shared slot) |
+| `sun_leaf_alpha.hlsli` | Alpha-tested foliage for RT sun shadows |
+| `sun_supersample.hlsli` | 4-ray sun shadow supersampling above Low |
+| `trace_shadow_rays.hlsli` | Shared shadow-ray tracing for local lights |
+
+## Building
+
+`apps/larp/build.rs` compiles every `<hash>.<stage>.hlsl` here into `target/shader-replace/`
+(and the 2,097,152-slot descriptor heap variant into `target/shader-replace/heap-2097152/`)
+with `dxc` from the newest installed Windows Kit, or the compiler named in `DXC`.
+
+The exact flags for each compute shader are:
+
+```
+dxc -nologo -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -Gis \
+    -DLARP_DISABLE_RT_POSITION_TELEMETRY -DLARP_VIEW_HEAP_SIZE=<1000000u | 2097152u> \
+    <hash>.compute.hlsl
+```
+
+(`-Gis` is dropped for shaders that use `min16` types; `-enable-16bit-types` is added when the first
+line is `// larp-build: -enable-16bit-types`.)
+
+**Verified:** with Windows Kit `10.0.26100.0` `dxc.exe` and the flags above, all 50 shipped files
+(25 base + 25 `heap-2097152`) rebuild byte-for-byte identical to the binaries in `bin\shader-replace\`.
+
+## Runtime
+
+`shader_replace = auto` (the default) loads replacements from `bin\shader-replace\` when present;
+`LARP_SHADER_REPLACE=<path>` names another folder. Every other title shader is translated natively
+by `larp-shader` (`crates/larp-gpu/src/shader_replace.rs`).
+
+To add your own override, drop `<16-hex-hash>.<compute|pixel|vertex|mesh>.hlsl` (plus optional
+`.views` / `.interface`) here and rebuild, or point `LARP_SHADERS_DIR` at another directory.
