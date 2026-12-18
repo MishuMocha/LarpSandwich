@@ -206,7 +206,7 @@ function Read-TitleSettingsIniIntoCfg($cfg) {
                 "frame_generator" {
                     if ($cfg.FgGenerator -ne "xess") {
                         $vl = $v.ToLowerInvariant()
-                        if ($vl -in @("dlss", "fsr", "mvfg")) { $cfg.FgGenerator = $vl }
+                        if ($vl -in @("dlss", "fsr", "mvfg", "skodar")) { $cfg.FgGenerator = $vl }
                     }
                 }
                 "frame_rate" {
@@ -271,7 +271,7 @@ function Sync-TitleSettingsIni {
         "upscaler"                       = $(if ($c.Upscaler -eq "dlss" -and $c.RayReconstruction -eq "On") { "dlss-rr" } else { $c.Upscaler })
         "upscaler_mode"                  = (Convert-LauncherScaleToIni $c.UpscalerScale)
         "frame_generation"               = $(if ($c.FgMode -eq "off" -or $c.FgGenerator -eq "xess") { "off" } elseif ($c.FgGenerator -eq "fsr") { "2x" } else { $c.FgMode })
-        "frame_generator"                = $(if ($c.FgGenerator -in @("dlss", "fsr", "mvfg")) { $c.FgGenerator } else { "dlss" })
+        "frame_generator"                = $(if ($c.FgGenerator -in @("dlss", "fsr", "mvfg", "skodar")) { $c.FgGenerator } else { "dlss" })
         "overlay_style"                  = "classic"
         "upscaler_sharpening"            = $c.GfxSharpening
         "reflex"                         = $c.Reflex
@@ -348,7 +348,6 @@ function Sync-TitleSettingsIni {
         "graphics_quality_preset"        = $(if ($c.GfxPreset -eq "PS5 Pro") { "3" } elseif ($c.GfxPreset -in @("Potato", "6GB Survival")) { "0" } else { "default" })
         "desired_fps"                    = $(if ($c.GfxPreset -in @("PS5 Pro", "Potato", "6GB Survival")) { "60" } else { "default" })
     }
-    if ($c.GfxPreset -in @("6GB Survival", "8GB Quality")) { $updates["frame_generation"] = "off" }
     foreach ($iniPath in (Get-TitleSettingsIniPaths)) {
         $dir = Split-Path $iniPath -Parent
         if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
@@ -539,8 +538,8 @@ $TabItems = @{
         @{ Section = "FRAME GENERATION & LATENCY" }
         @{ Key = "FgMode"; Label = "Frame Generation"; Type = "Cycle"; Options = @("off", "2x", "3x", "4x", "5x", "6x");
            Desc = "Generates intermediate frames between game frames.`n`n• Off — Native frames only, lowest latency and VRAM usage.`n• 2x – 6x — Supported by DLSS FG and MVFG.`n• Note — XeSS FG supports 2x – 4x (5x/6x clamp to 4x); FSR FG runs at 2x." }
-        @{ Key = "FgGenerator"; Label = "Frame Generator"; Type = "Cycle"; Options = @("dlss", "xess", "fsr", "mvfg");
-           Desc = "Selects the frame generation backend (compatible with DLSS, FSR, and XeSS upscaling).`n`n• DLSS — NVIDIA RTX AI frame generation (2x–6x).`n• XeSS — Intel XeSS Frame Generation (2x–4x across Intel, AMD, and NVIDIA GPUs).`n• FSR — AMD FidelityFX 2x frame generation.`n• MVFG — Built-in motion-vector frame generator (works on any GPU up to 6x)." }
+        @{ Key = "FgGenerator"; Label = "Frame Generator"; Type = "Cycle"; Options = @("dlss", "skodar", "xess", "fsr", "mvfg");
+           Desc = "Selects the frame generation backend (compatible with DLSS, FSR, and XeSS upscaling).`n`n• DLSS — NVIDIA RTX AI frame generation (2x–6x).`n• Skodar — NVIDIA Streamline swap-chain frame generation (takes effect on restart).`n• XeSS — Intel XeSS Frame Generation (2x–4x across Intel, AMD, and NVIDIA GPUs).`n• FSR — AMD FidelityFX 2x frame generation.`n• MVFG — Built-in motion-vector frame generator (works on any GPU up to 6x)." }
         @{ Key = "FgBackend"; Label = "DLSS FG Pacing"; Type = "Cycle"; Options = @("streamline", "larp");
            Desc = "Chooses the frame pacing engine when Frame Generator is set to DLSS.`n`n• Streamline — NVIDIA Streamline pacer for steadier frame times.`n• Larp — Built-in engine frame pacer." }
         @{ Key = "SlBuffers"; Label = "Frame Gen Buffering"; Type = "Cycle"; Options = @("2", "3");
@@ -1521,7 +1520,7 @@ $LaunchAction = {
         "LARP_DLSS_NR_TONE"         = ([double]$c.Dlss5LocalTone / 100.0).ToString("0.00", [System.Globalization.CultureInfo]::InvariantCulture)
         "LARP_DLSS_NR_SKIN"         = ([double]$c.Dlss5Skin / 100.0).ToString("0.00", [System.Globalization.CultureInfo]::InvariantCulture)
         "LARP_XESS_FG"              = $(if ($c.FgGenerator -eq "xess" -and $c.FgMode -ne "off") { switch ($c.FgMode) { "2x" { "2" } "3x" { "3" } default { "4" } } } else { "" })
-        "LARP_FG_BACKEND"           = $(if ($c.FgGenerator -eq "dlss" -and $c.FgMode -ne "off" -and $c.FgBackend -eq "streamline") { "streamline" } else { "" })
+        "LARP_FG_BACKEND"           = $(if ($c.FgGenerator -in @("dlss", "skodar") -and $c.FgMode -ne "off" -and ($c.FgGenerator -eq "skodar" -or $c.FgBackend -eq "streamline")) { "streamline" } else { "" })
         "LARP_SKIP_INTRO"           = $(if ($c.SkipIntro -eq "On") { "1" } else { "0" })
         "LARP_DEPTH_OF_FIELD"       = $(if ($c.GfxDof -eq "off") { "0" } else { "1" })
         "LARP_DOF"                  = $(if ($c.GfxDof -eq "off") { "off" } else { "on" })
