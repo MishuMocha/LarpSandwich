@@ -1782,6 +1782,20 @@ fn dedicated_mib() -> u64 {
     }
 }
 
+/// LarpSandwich: the tight-VRAM handling of Ray Reconstruction at native (DLAA) scale, opt-in
+/// (`LARP_RR_NATIVE_TIGHT=1`). On by default it released RR after 8 idle frames and forced the SR
+/// feature to hand off (returning no output while it drained) on every card of 17 GB or less, so at
+/// DLAA + RR the two features traded places and frames came out black.
+fn native_rr_tight(render: [u32; 2], upscale: [u32; 2]) -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = *ON.get_or_init(|| {
+        let on = std::env::var("LARP_RR_NATIVE_TIGHT").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"));
+        tracing::info!(on, "DLSS: tight-VRAM Ray Reconstruction handling at native scale (LARP_RR_NATIVE_TIGHT)");
+        on
+    });
+    on && vram_tight_for(render, upscale, dedicated_mib())
+}
+
 fn rr_idle_grace(vram_tight: bool) -> u32 {
     if vram_tight { RR_IDLE_GRACE_FRAMES_TIGHT_VRAM } else { RR_IDLE_GRACE_FRAMES }
 }
@@ -3077,7 +3091,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
                     }
                     if rr
                         && sr_idle_release_on()
-                        && sr_hand_off_on_rr_create(&SR_BACKOFF, vram_tight_for(render, upscale, dedicated_mib()))
+                        && sr_hand_off_on_rr_create(&SR_BACKOFF, native_rr_tight(render, upscale))
                     {
                         let mut sr_slot = ctx.feature.lock().unwrap_or_else(|e| e.into_inner());
                         let sr = &mut *sr_slot;
@@ -3263,7 +3277,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
                     &ctx.rr_feature,
                     sr_idle_release_on(),
                     !active_rr || RR_BROKEN.load(Relaxed),
-                    rr_idle_grace(vram_tight_for(render, upscale, dedicated_mib())),
+                    rr_idle_grace(native_rr_tight(render, upscale)),
                 );
             }
             EVALUATED.fetch_add(1, Relaxed);

@@ -390,7 +390,12 @@ fn build_opus(compiler: Compiler, out_dir: &Path) {
         .join("..")
         .join("third-party")
         .join("opus-1.5.2");
-    let root = root.canonicalize().unwrap_or(root);
+    // canonicalize() gives a verbatim `\\?\C:\...` path on Windows; clang-cl cannot resolve a source's
+    // relative #includes (e.g. celt/vq.h -> "x86/vq_sse.h") from one, so keep the plain path.
+    let root = root.canonicalize().map_or(root, |p| match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(plain) if !plain.starts_with("UNC\\") => std::path::PathBuf::from(plain),
+        _ => p,
+    });
     println!("cargo:rerun-if-changed={}", root.display());
     assert!(
         root.join("include").join("opus.h").exists(),

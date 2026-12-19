@@ -1428,6 +1428,9 @@ pub(crate) struct HostTexture {
     /// or committed with memory of its own (e.g., 16-32 GB GPUs with
     /// `LARP_ALIAS_SHARE=0`).
     in_alias_pool: bool,
+    /// The title took it into unordered access at least once: its shaders write it
+    /// (`crate::barriers`, `LARP_DISCARD_READ_KEEP`; from Bandaid 0.0.4).
+    shader_written: std::sync::atomic::AtomicBool,
     /// True when S3 fast-clear added `D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET`
     /// to a title UAV-only alias-pool texture so `DISCARD_ZERO` uses ROP
     /// fast-clear (`Taken::Cleared`) instead of `CopyTextureRegion`.
@@ -2457,6 +2460,7 @@ impl HostTexture {
             view_bounds: (u32::from(desc.MipLevels).max(1), u32::from(desc.DepthOrArraySize).max(1)),
             pooled: crate::poolheap::pooled(&texture),
             in_alias_pool: false,
+            shader_written: std::sync::atomic::AtomicBool::new(false),
             s3_upgraded_rtv: false,
             known_zero_at_birth: std::sync::atomic::AtomicBool::new(false),
             format,
@@ -2521,9 +2525,21 @@ impl HostTexture {
 
     /// Whether S3 fast-clear upgraded this texture from title UAV-only to
     /// host `ALLOW_RENDER_TARGET`.
-    #[cfg(test)]
     pub(crate) fn s3_upgraded_rtv(&self) -> bool {
         self.s3_upgraded_rtv
+    }
+
+    /// The title takes this texture into unordered access: its shaders write it.
+    pub(crate) fn note_shader_written(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if !self.shader_written.load(Relaxed) {
+            self.shader_written.store(true, Relaxed);
+        }
+    }
+
+    /// Whether the title took this texture into unordered access before ([`Self::note_shader_written`]).
+    pub(crate) fn shader_written(&self) -> bool {
+        self.shader_written.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// A pooled UAV upgraded for discard-zero has the copy path's byte-zero semantics.

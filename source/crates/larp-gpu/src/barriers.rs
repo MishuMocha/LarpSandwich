@@ -1641,13 +1641,29 @@ impl Read {
                     self.twins.push((into_twin, at, twin.clone(), r.sub));
                 }
             }
+            // (An entry into unordered access: the title's shaders write this texture, `LARP_DISCARD_READ_KEEP`.)
+            if matches!(
+                r.layout[1],
+                LAYOUT_UNORDERED_ACCESS | LAYOUT_DIRECT_UNORDERED_ACCESS | LAYOUT_COMPUTE_UNORDERED_ACCESS
+            ) {
+                copy.note_shader_written();
+            }
             let mut zeros = false;
             let mut elided_known_zero = false;
             // (Only an entry out of the undefined layout takes a texture into
             // use; props are cached on `HostTexture`, so zero COM calls here.)
             if self.direct && r.layout[0] == LAYOUT_UNDEFINED && r.layout[1] != LAYOUT_UNDEFINED {
+                use windows::Win32::Graphics::Direct3D12::{
+                    D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                };
                 let (made_flags, format, samples) = copy.discard_zero_props();
-                if should_zero_on_discard(
+                // A texture of unordered access only that the title's shaders write, taken into a layout
+                // that is only read: left as it is (`discard_read_keep`, Bandaid 0.0.4's smeared-picture fix).
+                let is_uav_only = (!made_flags.contains(D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) || copy.s3_upgraded_rtv())
+                    && made_flags.contains(D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+                let kept_for_read =
+                    is_uav_only && pure_read_layout(r.layout[1]) && copy.shader_written() && discard_read_keep();
+                if !kept_for_read && should_zero_on_discard(
                     discard_zero_mode(),
                     copy.pooled(),
                     copy.in_alias_pool(),
@@ -3072,6 +3088,27 @@ fn parse_discard_zero_mode(raw: Option<&str>) -> DiscardZeroMode {
         Some("0" | "off" | "false" | "no") => DiscardZeroMode::Off,
         _ => DiscardZeroMode::Auto,
     }
+}
+
+/// Whether a texture of unordered access only, which the title's shaders write, keeps what it holds when
+/// the title takes it out of the undefined layout, with discard, into a layout that is only read
+/// (`LARP_DISCARD_READ_KEEP`; unset: on, `0` or `off`: zeroed as before). Ported from Bandaid 0.0.4:
+/// the title lets go of a texture its compute passes just wrote and takes it back, with discard, for the
+/// pass that reads it. A discard can only empty a texture with clear metadata; one of unordered access
+/// only keeps its memory on the console, so zeroing it here took the written data away (a smeared
+/// picture at some render sizes, e.g. 3440x1440 with DLSS Quality in cutscenes).
+fn discard_read_keep() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = !std::env::var("LARP_DISCARD_READ_KEEP")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"));
+        tracing::info!(
+            on,
+            "barriers: a shader-written texture of unordered access only keeps its content when taken into use for \
+             reading with discard (LARP_DISCARD_READ_KEEP)"
+        );
+        on
+    })
 }
 
 pub(crate) fn discard_zero_mode() -> DiscardZeroMode {
