@@ -20,6 +20,8 @@ $Root = if ($env:LARPSANDWICH_ROOT -and (Test-Path $env:LARPSANDWICH_ROOT)) { $e
 $Bin = Join-Path $Root "bin"
 $SettingsPath = Join-Path $Root "launcher-settings.json"
 $GameDirFile = Join-Path $Root "game-dir.txt"
+$HdrPeakOptions  = @("Auto", "400", "600", "800", "1000", "1500", "2000", "4000")
+$HdrPaperOptions = @("Auto", "80", "100", "150", "203", "250", "300", "400")
 
 function Get-NativeResolution {
     try {
@@ -35,6 +37,17 @@ function Get-NativeResolution {
     }
 }
 
+function Get-DetectedVramMb {
+    try {
+        $qw = (Get-ItemProperty "HKLM:\SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*" -Name "HardwareInformation.qwMemorySize" -ErrorAction SilentlyContinue |
+            Where-Object { $_."HardwareInformation.qwMemorySize" -gt 0 } |
+            Sort-Object "HardwareInformation.qwMemorySize" -Descending |
+            Select-Object -First 1)."HardwareInformation.qwMemorySize"
+        if ($qw -gt 0) { return [int]($qw / 1MB) }
+    } catch {}
+    return 0
+}
+
 function Get-RecommendedCardBudget {
     try {
         $qw = (Get-ItemProperty "HKLM:\SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*" -Name "HardwareInformation.qwMemorySize" -ErrorAction SilentlyContinue |
@@ -48,7 +61,8 @@ function Get-RecommendedCardBudget {
             if ($gb -le 10) { return 8200 }
             if ($gb -le 12) { return 9600 }
             if ($gb -le 16) { return 12800 }
-            return 16000
+            if ($gb -le 20) { return 16000 }
+            return 20000
         }
     } catch {}
     return 8000
@@ -60,6 +74,25 @@ function Get-RecommendedWorkers {
     } catch {
         return 6
     }
+}
+
+# VRAM Target slider range: up to the detected card's memory minus ~1 GB for Windows and other apps
+# (at least 10700 so the old range still fits; at most 32000).
+$script:VramMb = Get-DetectedVramMb
+$CardBudgetMax = if ($script:VramMb -gt 0) { [int]([Math]::Min(32000, [Math]::Max(10700, [Math]::Floor(($script:VramMb - 1000) / 100) * 100))) } else { 24000 }
+
+# The preset a new install starts on, by the card's memory: Optimized's ultra texture streaming
+# overflows 8 GB cards indoors (a 3070 went from ~24 to ~7 fps entering an interior).
+function Get-DefaultPreset {
+    if ($script:VramMb -gt 0 -and $script:VramMb -le 6656) { return "6GB Survival" }
+    if ($script:VramMb -gt 0 -and $script:VramMb -le 8704) { return "8GB Quality" }
+    return "Optimized"
+}
+
+# 8 GB VRAM Guard: on cards of 8 GB or less, whatever the preset, keep texture streaming at medium
+# or below and the mip bias at the game's own, the two settings that push such cards past their budget.
+function Test-VramGuard {
+    return ($script:Cfg.VramGuard -eq "On" -and $script:VramMb -gt 0 -and $script:VramMb -le 8704)
 }
 
 $Defaults = [ordered]@{
@@ -103,11 +136,16 @@ $Defaults = [ordered]@{
     DsPoliceRadio     = "Off"
     WeatherFix        = "Off"
     ModLoader         = "On"
+    VramGuard         = "On"
     TreeTessFix       = "pending"
     HeatHaze          = "On"
+    Hdr               = "Off"
+    HdrAutoSwitch     = "On"
+    HdrPeakNits       = "Auto"
+    HdrPaperWhite     = "Auto"
     EnableLog         = "On"
     # Graphics tab (synced bidirectionally with data\7952987A\settings.ini)
-    GfxPreset         = "Optimized"
+    GfxPreset         = (Get-DefaultPreset)
     GfxGi             = "default"
     GfxReflections    = "high"
     GfxLighting       = "default"
@@ -219,8 +257,10 @@ function Read-TitleSettingsIniIntoCfg($cfg) {
                     }
                 }
                 "frame_rate" {
+                    # The launcher writes "unlimited" (the runtime paces fixed caps itself); a number
+                    # here was picked in F10 and is taken over as the launcher's cap.
                     $vl = $v.ToLowerInvariant()
-                    if ($vl -in @("unlimited", "30", "40", "60", "120", "240")) { $cfg.FrameRate = $vl }
+                    if ($vl -in @("30", "40", "60", "120", "240")) { $cfg.FrameRate = $vl }
                 }
                 "reflex" {
                     $vl = $v.ToLowerInvariant()
@@ -276,7 +316,9 @@ function Sync-TitleSettingsIni {
     $fr = $c.FrameRate
     if ($fr -notin @("unlimited", "30", "40", "60", "120", "240")) { $fr = "120" }
     $updates = [ordered]@{
-        "frame_rate"                     = $fr
+        # Always uncapped in the title: a fixed cap is held by the runtime alone (LARP_FRAME_CAP with
+        # phase-locked pacing). Two limiters at once (the title's timer and ours) made 30 fps judder.
+        "frame_rate"                     = "unlimited"
         "upscaler"                       = $(if ($c.Upscaler -eq "dlss" -and $c.RayReconstruction -eq "On") { "dlss-rr" } else { $c.Upscaler })
         "upscaler_mode"                  = (Convert-LauncherScaleToIni $c.UpscalerScale)
         "frame_generation"               = $(if ($c.FgMode -eq "off" -or $c.FgGenerator -eq "xess") { "off" } elseif ($c.FgGenerator -eq "fsr") { "2x" } else { $c.FgMode })
@@ -356,6 +398,10 @@ function Sync-TitleSettingsIni {
         "max_tex_upgrades_per_frame"     = $(if ($c.GfxPreset -eq "Potato") { "2" } elseif ($c.GfxPreset -eq "6GB Survival") { "10" } else { "default" })
         "graphics_quality_preset"        = $(if ($c.GfxPreset -eq "PS5 Pro") { "3" } elseif ($c.GfxPreset -in @("Potato", "6GB Survival")) { "0" } else { "default" })
         "desired_fps"                    = $(if ($c.GfxPreset -in @("PS5 Pro", "Potato", "6GB Survival")) { "60" } else { "default" })
+    }
+    if (Test-VramGuard) {
+        if ($updates["texture_streaming_quality"] -in @("high", "ultra")) { $updates["texture_streaming_quality"] = "medium" }
+        if ($updates["manual_mip_bias"] -in @("-0.5", "-0.25")) { $updates["manual_mip_bias"] = "default" }
     }
     foreach ($iniPath in (Get-TitleSettingsIniPaths)) {
         $dir = Split-Path $iniPath -Parent
@@ -438,9 +484,11 @@ function Load-Settings {
             if ($cfg.FgBackend -notin @("streamline", "larp")) { $cfg.FgBackend = "streamline" }
             if ($cfg.PadFirstPerson -notin @("off", "stick_clicks", "steam_grip")) { $cfg.PadFirstPerson = "off" }
             if ($cfg.MouseSmooth -notin @("auto", "off")) { $cfg.MouseSmooth = "auto" }
-            foreach ($k in @("DsHaptics", "DsSpeaker", "DsPoliceRadio", "WeatherFix", "ModLoader", "HeatHaze")) {
+            foreach ($k in @("DsHaptics", "DsSpeaker", "DsPoliceRadio", "WeatherFix", "ModLoader", "HeatHaze", "Hdr", "HdrAutoSwitch", "VramGuard")) {
                 if ($cfg[$k] -notin @("On", "Off")) { $cfg[$k] = $Defaults[$k] }
             }
+            if ($cfg.HdrPeakNits -notin $HdrPeakOptions) { $cfg.HdrPeakNits = "Auto" }
+            if ($cfg.HdrPaperWhite -notin $HdrPaperOptions) { $cfg.HdrPaperWhite = "Auto" }
         } catch {}
     }
     Read-TitleSettingsIniIntoCfg $cfg
@@ -489,8 +537,16 @@ $TabItems = @{
            Desc = "Sets the display resolution the game renders to.`n`n• 1920x1080 — Highest frame rate and lowest VRAM usage.`n• 2560x1440 — Recommended balance of crispness and smooth performance.`n• 3440x1440 / 3840x2160 — Maximum sharpness at higher GPU and VRAM cost." }
         @{ Key = "DisplayMode"; Label = "Display Mode"; Type = "Cycle"; Options = @("borderless", "fullscreen", "windowed");
            Desc = "Controls how the game window is presented on your monitor.`n`n• Borderless — Recommended for instant Alt-Tab and smooth Frame Generation.`n• Fullscreen — Exclusive full-screen output.`n• Windowed — Resizable standard window." }
+        @{ Key = "Hdr"; Label = "HDR"; Type = "Cycle"; Options = @("Off", "On");
+           Desc = "Outputs HDR10 to an HDR-capable monitor.`n`n• Off — Standard SDR output (HDR can still be turned on from the in-game F10 menu).`n• On — HDR10 output with the game's HDR tone mapping. Peak brightness is read from your monitor automatically.`n`nIf your monitor or Windows does not support HDR, the game falls back to SDR." }
+        @{ Key = "HdrAutoSwitch"; Label = "Windows HDR Auto-Switch"; Type = "Cycle"; Options = @("On", "Off");
+           Desc = "Only applies when HDR is On.`n`n• On — Recommended. Turns Windows HDR on for the game's monitor while playing and back off when you quit (only if it was off before).`n• Off — Leaves Windows HDR exactly as you set it in Windows Display Settings." }
+        @{ Key = "HdrPeakNits"; Label = "HDR Peak Brightness"; Type = "Cycle"; Options = $HdrPeakOptions;
+           Desc = "Maximum brightness of highlights in HDR (in nits).`n`n• Auto — Recommended. Uses the peak your monitor reports to Windows.`n• 400 – 4000 — Set this to your monitor's real peak if highlights look clipped or dim (e.g. 400 for HDR400, 1000 for most OLED/mini-LED)." }
+        @{ Key = "HdrPaperWhite"; Label = "HDR Paper White"; Type = "Cycle"; Options = $HdrPaperOptions;
+           Desc = "Overall brightness of the scene and HUD in HDR (in nits).`n`n• Auto — The game's defaults.`n• Lower (80 – 150) — Darker room / OLED.`n• Higher (250 – 400) — Bright room. Raise this if HDR looks dimmer than SDR." }
         @{ Key = "FrameRate"; Label = "Frame Rate Cap"; Type = "Cycle"; Options = @("unlimited", "30", "40", "60", "120", "240");
-           Desc = "Limits the maximum in-game frame rate.`n`n• Unlimited — Recommended with NVIDIA Reflex and Frame Generation for the smoothest pacing.`n• 30 – 240 — Caps frame rate for quieter fans or steadier frame times." }
+           Desc = "Limits the maximum in-game frame rate.`n`n• Unlimited — Recommended with NVIDIA Reflex and Frame Generation for the smoothest pacing.`n• 30 – 240 — Held by LarpSandwich's own phase-locked frame pacer (the game itself runs uncapped), so a locked 30 or 60 stays evenly spaced instead of stuttering. With Frame Generation the cap counts real game frames." }
         @{ Key = "SkipIntro"; Label = "Skip Intro Movies"; Type = "Cycle"; Options = @("On", "Off");
            Desc = "Skips startup logo videos so you load straight into the title screen." }
         @{ Section = "CONTROLS" }
@@ -605,8 +661,10 @@ $TabItems = @{
     )
     "PERFORMANCE" = @(
         @{ Section = "MEMORY & CPU OPTIMIZATION" }
-        @{ Key = "CardBudget"; Label = "VRAM Target"; Type = "Slider"; Min = 7000; Max = 10700; Step = 100;
-           Desc = "Sets the target VRAM ceiling the engine aims to stay under.`n`n• 9600 MB — Recommended for 12 GB GPUs, keeping a healthy cushion to prevent paging stutters.`n• Lower — Extra headroom when combining heavy presets with DLSS 5.`n• Higher — Keeps more textures resident at the risk of hitting Windows memory limits." }
+        @{ Key = "CardBudget"; Label = "VRAM Target"; Type = "Slider"; Min = 4000; Max = $CardBudgetMax; Step = 100;
+           Desc = "Sets the target VRAM ceiling the engine aims to stay under. The range goes up to your card's memory minus about 1 GB.`n`nRecommended: 5200 MB (6 GB cards), 6800 (8 GB), 8200 (10 GB), 9600 (12 GB), 12800 (16 GB), 16000 (20 GB), 20000 (24 GB+).`n`n• Lower — Extra headroom when combining heavy presets with DLSS 5.`n• Higher — Keeps more textures resident at the risk of hitting Windows memory limits." }
+        @{ Key = "VramGuard"; Label = "8 GB VRAM Guard"; Type = "Cycle"; Options = @("On", "Off");
+           Desc = "Only applies to cards with 8 GB of VRAM or less.`n`n• On — Recommended. Keeps texture streaming at Medium or below and texture sharpness at the game's default, whatever preset you pick, so dense areas and interiors don't overflow video memory (which drops FPS to single digits).`n• Off — Uses the preset's values as-is." }
         @{ Key = "PlaceCapPct"; Label = "Copy Pool Limit"; Type = "Slider"; Min = 25; Max = 85; Step = 5;
            Desc = "Caps how much VRAM can be used by temporary memory copies before spilling safely to system RAM. Keeps textures and interiors from being crowded out." }
         @{ Key = "CardCopyMb"; Label = "Copy Pool Hard Cap"; Type = "Slider"; Min = 128; Max = 1024; Step = 64;
@@ -629,7 +687,7 @@ $TabItems = @{
            Desc = "Records periodic frame-rate, CPU timing, and VRAM diagnostics during gameplay for troubleshooting." }
         @{ Section = "MAINTENANCE" }
         @{ Key = "_PrecompileOffline"; Label = "Precompile Shader Cache"; Type = "Action"; ActionText = "PRECOMPILE";
-           Desc = "Precompiles cached pipeline recipes in a visible console window and pauses to close when finished.`n`nNote: Run the game at least once first so the pipeline catalog exists in your cache folder." }
+           Desc = "Precompiles cached pipeline recipes ahead of time with a live progress bar (pipelines done, speed, and time left), so the game doesn't stutter compiling them while you play.`n`nYou can cancel anytime; everything compiled so far is kept. Output is saved to logs\precompile.log.`n`nNote: Run the game at least once first so the pipeline catalog exists in your cache folder." }
         @{ Key = "_BrowseCache"; Label = "Shader Cache Folder"; Type = "Action"; ActionText = "BROWSE";
            Desc = "Select a custom folder for compiled shaders (useful if your Windows username contains non-English/Cyrillic characters or you want the cache on another drive)." }
         @{ Key = "_BrowseGame"; Label = "Game Installation Folder"; Type = "Action"; ActionText = "BROWSE";
@@ -915,6 +973,29 @@ function Get-PresetDescription($preset) {
                 </Border>
             </Grid>
 
+            <!-- Shader Precompile Progress Panel (shown over the settings while precompiling) -->
+            <Border x:Name="PcOverlay" Grid.Row="2" Background="#FF100518" BorderBrush="#34F7B3DB" BorderThickness="1" Visibility="Collapsed">
+                <Grid VerticalAlignment="Center" Margin="70,0">
+                    <StackPanel>
+                        <Rectangle Height="2" Fill="#F7B3DB" Margin="0,0,0,18"/>
+                        <TextBlock Text="PRECOMPILING SHADER CACHE" FontSize="22" FontWeight="Bold" Foreground="#FFFFFF"/>
+                        <TextBlock x:Name="PcStage" Text="Starting..." FontFamily="Segoe UI" FontSize="14" Foreground="#F7B3DB" Margin="0,8,0,18"/>
+                        <Grid>
+                            <ProgressBar x:Name="PcBar" Height="16" Minimum="0" Maximum="100" Value="0" Foreground="#F7B3DB" Background="#26FFFFFF" BorderThickness="0"/>
+                        </Grid>
+                        <DockPanel Margin="0,10,0,0" LastChildFill="True">
+                            <TextBlock x:Name="PcPercent" DockPanel.Dock="Right" Text="" FontSize="18" FontWeight="Bold" Foreground="#FFFFFF"/>
+                            <TextBlock x:Name="PcDetail" Text="" FontFamily="Segoe UI" FontSize="13" Foreground="#DDFFFFFF" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock x:Name="PcLastLine" Text="" FontFamily="Segoe UI" FontSize="12" Foreground="#FFB3B3" Margin="0,16,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+                            <Button x:Name="PcBtnLog" Style="{StaticResource BottomBtn}" Content="OPEN PRECOMPILE LOG" Margin="0,0,8,0"/>
+                            <Button x:Name="PcBtnCancel" Style="{StaticResource BottomBtn}" Content="CANCEL"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
             <!-- Classic Bottom Prompt Bar -->
             <Border Grid.Row="3" Background="#9E12061E" BorderBrush="#2EFFFFFF" BorderThickness="0,1,0,0" Padding="16,9,10,9" Margin="0,14,0,0">
                 <Grid>
@@ -1023,6 +1104,7 @@ function Get-SystemSpecsText {
             Sort-Object { if ($_.Name -match 'NVIDIA|RTX|GTX|Radeon|Arc') { 0 } else { 1 } } |
             Select-Object -First 1
         $gpu = if ($gpuObj) { $gpuObj.Name.Trim() } else { "Unknown GPU" }
+        $script:GpuName = $gpu
         $vramGb = 0
         try {
             $qw = (Get-ItemProperty "HKLM:\SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*" -Name "HardwareInformation.qwMemorySize" -ErrorAction SilentlyContinue |
@@ -1047,6 +1129,14 @@ $BtnLog      = $Window.FindName("BtnLog")
 $BtnReset    = $Window.FindName("BtnReset")
 $BtnSave     = $Window.FindName("BtnSave")
 $BtnLaunch   = $Window.FindName("BtnLaunch")
+$PcOverlay   = $Window.FindName("PcOverlay")
+$PcStage     = $Window.FindName("PcStage")
+$PcBar       = $Window.FindName("PcBar")
+$PcPercent   = $Window.FindName("PcPercent")
+$PcDetail    = $Window.FindName("PcDetail")
+$PcLastLine  = $Window.FindName("PcLastLine")
+$PcBtnLog    = $Window.FindName("PcBtnLog")
+$PcBtnCancel = $Window.FindName("PcBtnCancel")
 
 $ActiveRowBrush = $Window.FindResource("ActiveRowBrush")
 $PinkBrush      = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#F58CC8")
@@ -1233,6 +1323,28 @@ function Apply-GfxPreset($name) {
     }
 }
 
+# Sets a slider row's value (snapped to its step, clamped to its range) and redraws its bar.
+function Set-SliderValue([int]$idx, [double]$val) {
+    if ($idx -lt 0 -or $idx -ge $script:RowControls.Count) { return }
+    $rc = $script:RowControls[$idx]
+    $item = $rc.Item
+    $step = [Math]::Max(1, [int]$item.Step)
+    $v = [int]($item.Min + [Math]::Round(($val - $item.Min) / $step) * $step)
+    $v = [Math]::Max($item.Min, [Math]::Min($item.Max, $v))
+    if ($script:Cfg[$item.Key] -eq $v -and $rc.ValueText.Text -eq "$v") { return }
+    $script:Cfg[$item.Key] = $v
+    $rc.ValueText.Text = "$v"
+    $pct = ($v - $item.Min) / [double]([Math]::Max(1, $item.Max - $item.Min))
+    $rc.FillBar.Width = [Math]::Round($pct * 150)
+}
+
+# Slider bar mouse position (0..150 px) -> that row's value.
+function Set-SliderFromMouse([int]$idx, $track, $e) {
+    $item = $script:RowControls[$idx].Item
+    $x = [Math]::Max(0.0, [Math]::Min(150.0, $e.GetPosition($track).X))
+    Set-SliderValue $idx ($item.Min + ($x / 150.0) * ($item.Max - $item.Min))
+}
+
 function Step-Selected($delta) {
     if ($script:RowControls.Count -eq 0) { return }
     $rc = $script:RowControls[$script:SelectedIndex]
@@ -1274,12 +1386,7 @@ function Step-Selected($delta) {
             }
         }
     } elseif ($item.Type -eq "Slider") {
-        $val = [int]$script:Cfg[$item.Key] + ($delta * $item.Step)
-        $val = [Math]::Max($item.Min, [Math]::Min($item.Max, $val))
-        $script:Cfg[$item.Key] = $val
-        $rc.ValueText.Text = "$val"
-        $pct = ($val - $item.Min) / [double]([Math]::Max(1, $item.Max - $item.Min))
-        $rc.FillBar.Width = [Math]::Round($pct * 150)
+        Set-SliderValue $script:SelectedIndex ([int]$script:Cfg[$item.Key] + ($delta * $item.Step))
     }
 }
 
@@ -1406,6 +1513,25 @@ function Get-ModsTabItems {
             Key = "_Mod:$($m.Path)"; ModPath = $m.Path; Label = $m.Name; Type = "Action"
             ActionText = $(if ($m.Enabled) { "ENABLED" } else { "DISABLED" })
             Desc = "Folder: $($m.Folder)`nSize: $($m.SizeKb) KB   •   Modified: $($m.Date)`n`nStatus: $(if ($m.Enabled) { 'Enabled — loads at game start.' } else { 'Disabled — skipped by the loader.' })`n`nClick the button to $(if ($m.Enabled) { 'disable' } else { 'enable' }) this mod (renames the file; close the game first).$note"
+        }
+    }
+    # Mods that install into the game folder as a proxy of one of the game's own DLLs (TrueKeys
+    # replaces amd_fidelityfx_loader_xbox.dll and keeps the original as *_original.dll).
+    if ($script:GameDir -and (Test-Path -LiteralPath $script:GameDir)) {
+        $gameMods = @()
+        if (Test-Path -LiteralPath (Join-Path $script:GameDir "truekeys.ini")) {
+            $gameMods += @{ Key = "_GmTrueKeys"; Label = "TrueKeys (keyboard prompts & controls)"; Type = "Info"; Tag = "GAME FOLDER";
+                            Desc = "TrueKeys is installed in your game folder (it replaces amd_fidelityfx_loader_xbox.dll and keeps the original as amd_fidelityfx_loader_xbox_original.dll). LarpSandwich detects it at startup and hands keyboard input to it.`n`nSettings: truekeys.ini in the game folder. To remove it, follow TrueKeys' own uninstall steps (restore the _original DLL)." }
+        }
+        foreach ($orig in (Get-ChildItem -LiteralPath $script:GameDir -Filter "*_original.dll" -File -ErrorAction SilentlyContinue)) {
+            $proxyName = $orig.Name -replace '_original\.dll$', '.dll'
+            if ($proxyName -eq "amd_fidelityfx_loader_xbox.dll" -and (Test-Path -LiteralPath (Join-Path $script:GameDir "truekeys.ini"))) { continue }
+            $gameMods += @{ Key = "_Gm$proxyName"; Label = "$proxyName (proxy mod)"; Type = "Info"; Tag = "GAME FOLDER";
+                            Desc = "A mod replaces the game's $proxyName in your game folder (the original is kept as $($orig.Name)). It loads with the game; it is not managed by this list." }
+        }
+        if ($gameMods.Count -gt 0) {
+            $items += @{ Section = "GAME FOLDER MODS" }
+            $items += $gameMods
         }
     }
     $proxy = Join-Path $Bin "winmm.dll"
@@ -1557,6 +1683,34 @@ function Render-Rows {
             $fillBar.Width = [Math]::Round($pct * 150)
             $track.Children.Add($trackBg) | Out-Null
             $track.Children.Add($fillBar) | Out-Null
+            # Click or drag anywhere on the bar to set the value; mouse wheel steps it.
+            # (A transparent background and taller hit area make the thin bar easy to grab.)
+            $track.Background = [System.Windows.Media.Brushes]::Transparent
+            $track.Height = 22
+            $trackBg.Height = 8; $trackBg.VerticalAlignment = "Center"
+            $fillBar.Height = 8; $fillBar.VerticalAlignment = "Center"
+            $track.Cursor = [System.Windows.Input.Cursors]::Hand
+            $track.Tag = $myIdx
+            $track.Add_MouseLeftButtonDown({
+                param($s, $e)
+                $ix = [int]$s.Tag
+                Select-Row $ix
+                [void]$s.CaptureMouse()
+                Set-SliderFromMouse $ix $s $e
+                $e.Handled = $true
+            })
+            $track.Add_MouseMove({
+                param($s, $e)
+                if ($s.IsMouseCaptured) { Set-SliderFromMouse ([int]$s.Tag) $s $e }
+            })
+            $track.Add_MouseLeftButtonUp({ param($s, $e); $s.ReleaseMouseCapture(); $e.Handled = $true })
+            $track.Add_MouseWheel({
+                param($s, $e)
+                $ix = [int]$s.Tag
+                Select-Row $ix
+                Step-Selected $(if ($e.Delta -gt 0) { 1 } else { -1 })
+                $e.Handled = $true
+            })
 
             $rightBtn = New-Object System.Windows.Controls.Button
             $rightBtn.Content = "+"; $rightBtn.Tag = $myIdx; $rightBtn.Width = 20; $rightBtn.Height = 22
@@ -1624,7 +1778,28 @@ $BtnLog.Add_Click({
     else { $TxtStatus.Text = "No logs\play.log found yet." }
 })
 
+# DLSS / Skodar frame generation need an RTX 40- or 50-series card (NVIDIA's DLSS FG hardware).
+# Returns $true when the detected GPU cannot run them.
+function Test-NoDlssFg {
+    $n = [string]$script:GpuName
+    if (-not $n -or $n -eq "Unknown GPU") { return $false }
+    if ($n -match 'RTX\s*(PRO\s*)?\d*\s*(40|50)\d\d|RTX\s*[456]000\s*Ada|RTX\s*PRO\s*\d{4}\s*Blackwell') { return $false }
+    return $true
+}
+
 $LaunchAction = {
+    if ($script:Cfg.FgMode -ne "off" -and $script:Cfg.FgGenerator -in @("dlss", "skodar") -and (Test-NoDlssFg)) {
+        $r = [System.Windows.MessageBox]::Show("Frame Generation is set to '$($script:Cfg.FgGenerator)', but DLSS Frame Generation only runs on RTX 40- and 50-series cards.`n`nDetected GPU: $($script:GpuName)`n`nSwitch Frame Generator to XeSS (works on your card, 2x-4x)?`n`nYes = switch to XeSS and launch`nNo = launch without frame generation", "Frame Generation Not Supported", "YesNoCancel")
+        if ($r -eq "Cancel") { return }
+        if ($r -eq "Yes") { $script:Cfg.FgGenerator = "xess"; if ($script:Cfg.FgMode -in @("5x", "6x")) { $script:Cfg.FgMode = "4x" } }
+        else { $script:Cfg.FgMode = "off" }
+        Render-Rows
+    }
+    if (Test-PcRunning) {
+        $PcOverlay.Visibility = "Visible"
+        [System.Windows.MessageBox]::Show("The shader precompile is still running.`n`nWait for it to finish (or cancel it) before launching the game.", "Precompile Running") | Out-Null
+        return
+    }
     Save-Settings
     if (Get-Process -Name "larp" -ErrorAction SilentlyContinue) {
         [System.Windows.MessageBox]::Show("larp.exe is already running.`n`nClose the running game or end larp.exe in Task Manager before launching again.", "Already Running") | Out-Null
@@ -1666,14 +1841,18 @@ $LaunchAction = {
         "LARP_DLSS_NR_TONE"         = ([double]$c.Dlss5LocalTone / 100.0).ToString("0.00", [System.Globalization.CultureInfo]::InvariantCulture)
         "LARP_DLSS_NR_SKIN"         = ([double]$c.Dlss5Skin / 100.0).ToString("0.00", [System.Globalization.CultureInfo]::InvariantCulture)
         "LARP_XESS_FG"              = $(if ($c.FgGenerator -eq "xess" -and $c.FgMode -ne "off") { switch ($c.FgMode) { "2x" { "2" } "3x" { "3" } default { "4" } } } else { "" })
-        "LARP_FG_BACKEND"           = $(if ($c.FgGenerator -in @("dlss", "skodar") -and $c.FgMode -ne "off" -and ($c.FgGenerator -eq "skodar" -or $c.FgBackend -eq "streamline")) { "streamline" } else { "" })
+        # Streamline only when FG is on at launch with Streamline pacing (it costs 1.6-4.3% FPS even with FG off).
+        # Otherwise the native NGX path, which lets FG be turned on live from F10 with no restart.
+        "LARP_FG_BACKEND"           = $(if ($c.FgGenerator -in @("dlss", "skodar") -and $c.FgMode -ne "off" -and ($c.FgGenerator -eq "skodar" -or $c.FgBackend -eq "streamline")) { "streamline" } else { "ngx" })
         "LARP_SKIP_INTRO"           = $(if ($c.SkipIntro -eq "On") { "1" } else { "0" })
         "LARP_DEPTH_OF_FIELD"       = $(if ($c.GfxDof -eq "off") { "0" } else { "1" })
         "LARP_DOF"                  = $(if ($c.GfxDof -eq "off") { "off" } else { "on" })
         "LARP_VIGNETTE"             = $(if ($c.GfxVignette -eq "off") { "0" } else { "1" })
         "LARP_NO_VIGNETTE"          = $(if ($c.GfxVignette -eq "off") { "1" } else { "0" })
         "LARP_OVERLAY_LEGACY"       = "1"
-        "LARP_TREES_ABOVE_RETAIL"   = $(if ($c.GfxPreset -in @("Ultra", "Cinematic")) { "1" } else { "0" })
+        "LARP_CARD_CLOCK"           = "1"   # GPU busy % for the F9 overlay (fence clock per queue submit)
+        # Tree/distant-foliage quality stays at the title's own level: above it trees vanish and pop (runtime note).
+        "LARP_TREES_ABOVE_RETAIL"   = "0"
         "LARP_DSP_CONVOLVE"         = $(if ($c.GfxPreset -in @("Potato", "6GB Survival", "Low")) { "dry" } else { "" })
         "LARP_CROWD_DENSITY"        = $(if ($c.GfxPreset -eq "6GB Survival") { "0.25" } elseif ($c.GfxPreset -eq "Potato") { "0.50" } elseif ($c.GfxPreset -eq "8GB Quality") { "0.75" } else { "" })
         "LARP_TRAFFIC_DENSITY"      = $(if ($c.GfxPreset -eq "6GB Survival") { "0.25" } elseif ($c.GfxPreset -eq "Potato") { "0.50" } elseif ($c.GfxPreset -eq "8GB Quality") { "0.75" } else { "" })
@@ -1689,6 +1868,16 @@ $LaunchAction = {
         "LARP_QOS"                  = "high"
         "LARP_MOUSE_SMOOTH"         = $c.MouseSmooth
         "LARP_NO_MODS"              = $(if ($c.ModLoader -eq "Off") { "1" } else { "" })
+        # Fixed frame cap: one owner (the runtime), phase-locked so a late frame never causes a catch-up burst.
+        # LARP_FRAME_CAP counts shown frames, so with frame generation it is the cap x the multiplier (base = cap).
+        "LARP_FRAME_CAP"            = $(if ($c.FrameRate -match '^\d+$') { $mult = if ($c.FgMode -match '^(\d)x$') { [int]$Matches[1] } else { 1 }; [string]([int]$c.FrameRate * $mult) } else { "" })
+        "LARP_FRAME_PACING"         = $(if ($c.FrameRate -match '^\d+$') { "static" } else { "" })
+        "LARP_HDR"                  = $(if ($c.Hdr -eq "On") { "1" } else { "" })
+        "LARP_HDR_AUTO"             = $(if ($c.Hdr -eq "On" -and $c.HdrAutoSwitch -eq "Off") { "0" } else { "" })
+        "LARP_HDR_PEAK_NITS"        = $(if ($c.Hdr -eq "On" -and $c.HdrPeakNits -ne "Auto") { $c.HdrPeakNits } else { "" })
+        "LARP_HDR_MAX_NITS"         = $(if ($c.Hdr -eq "On" -and $c.HdrPeakNits -ne "Auto") { $c.HdrPeakNits } else { "" })
+        "LARP_HDR_PAPER_WHITE"      = $(if ($c.Hdr -eq "On" -and $c.HdrPaperWhite -ne "Auto") { $c.HdrPaperWhite } else { "" })
+        "LARP_HDR_GAME_NITS"        = $(if ($c.Hdr -eq "On" -and $c.HdrPaperWhite -ne "Auto") { [string][Math]::Min(500, [int]$c.HdrPaperWhite) } else { "" })
         # Same three heatwave pipelines LMB skips for [graphics] heatwave = false (lmb_config.rs HEATWAVE_SKIP_HASHES).
         "LARP_SKIP_PIPELINES"       = $(if ($c.HeatHaze -eq "Off") { "0ae87df57872cddb,a9f81cb27f8acf70,731a39171b568298" } else { "" })
         "LARP_LOG"                  = $(if ($c.EnableLog -eq "On") { "info" } else { "warn" })
@@ -1712,7 +1901,135 @@ $LaunchAction = {
     }
     [void][System.Diagnostics.Process]::Start($psi)
 }
+# --- Shader precompile with live progress -------------------------------------
+# larp.exe precompile runs hidden with its output in logs\precompile.log; a timer reads the new
+# lines twice a second and drives the progress panel. It prints, in order:
+#   "precompile: N recipes listed, N chosen, N already compiled, N to compile, ..."
+#   "precompile: translated N of N shaders (...)"              (step 1: shader translation)
+#   "precompile: D/T compiled, N made, N faulty, R/s"           (step 2: every 2 s while compiling)
+#   "precompile: compiled=N made=N ... wall_s=S rate_per_s=R"  (summary at the end)
+$script:PcProc = $null
+$script:Pc = @{}
+$PcTimer = New-Object System.Windows.Threading.DispatcherTimer
+$PcTimer.Interval = [TimeSpan]::FromMilliseconds(500)
+
+function Test-PcRunning { return ($null -ne $script:PcProc -and -not $script:PcProc.HasExited) }
+
+function Format-PcTime([double]$seconds) {
+    if ($seconds -lt 0 -or [double]::IsNaN($seconds) -or [double]::IsInfinity($seconds)) { return "--:--" }
+    $t = [TimeSpan]::FromSeconds([Math]::Round($seconds))
+    if ($t.TotalHours -ge 1) { return "{0}h {1:00}m" -f [int][Math]::Floor($t.TotalHours), $t.Minutes }
+    return "{0}:{1:00}" -f [int][Math]::Floor($t.TotalMinutes), $t.Seconds
+}
+
+function Update-PcFromLine([string]$line) {
+    # Strip the log's color codes (ESC[...m) before matching.
+    $line = ($line -replace "\x1b\[[0-9;]*m", "").Trim()
+    if (-not $line) { return }
+    $inv = [System.Globalization.CultureInfo]::InvariantCulture
+    if ($line -match '^precompile: (\d+) recipes listed, (\d+) chosen, (\d+) already compiled, (\d+) to compile') {
+        $script:Pc.Total = [int]$Matches[4]
+        $script:Pc.Cached = [int]$Matches[3]
+        if ($script:Pc.Total -eq 0) {
+            $PcStage.Text = "Everything is already compiled ($($script:Pc.Cached) pipelines cached). Finishing up..."
+        } else {
+            $PcStage.Text = "Step 1 of 2: Translating shaders for $($script:Pc.Total) pipelines ($($script:Pc.Cached) already cached)..."
+        }
+    } elseif ($line -match '^precompile: translated (\d+) of (\d+) shaders') {
+        $PcStage.Text = "Step 2 of 2: Compiling pipelines (translated $($Matches[1]) of $($Matches[2]) shaders)..."
+    } elseif ($line -match '^precompile: (\d+) records in (\d+) shader groups across (\d+) workers x (\d+) threads') {
+        $PcStage.Text = "Step 2 of 2: Starting $($Matches[3]) compile workers ($($Matches[3]) x $($Matches[4]) threads)..."
+    } elseif ($line -match '^precompile: (\d+)/(\d+) compiled, (\d+) made, (\d+) faulty, ([\d.]+)/s') {
+        $done = [int]$Matches[1]; $total = [int]$Matches[2]
+        $rate = [double]::Parse($Matches[5], $inv)
+        if ($total -gt 0) {
+            $pct = [Math]::Min(100.0, 100.0 * $done / $total)
+            $PcBar.IsIndeterminate = $false
+            $PcBar.Value = $pct
+            $PcPercent.Text = "{0:0}%" -f $pct
+            $eta = if ($rate -gt 0) { ($total - $done) / $rate } else { -1 }
+            $PcDetail.Text = "{0:N0} / {1:N0} pipelines   |   {2:0.0} per sec   |   {3} left   |   {4} elapsed" -f $done, $total, $rate, (Format-PcTime $eta), (Format-PcTime ((Get-Date) - $script:Pc.Started).TotalSeconds)
+            if ($PcStage.Text -notlike "Step 2 of 2*") { $PcStage.Text = "Step 2 of 2: Compiling pipelines..." }
+        }
+    } elseif ($line -match '^precompile: compiled=(\d+) .*wall_s=([\d.]+)') {
+        $script:Pc.Summary = "Compiled {0:N0} pipelines in {1}." -f [int]$Matches[1], (Format-PcTime ([double]::Parse($Matches[2], $inv)))
+    } elseif ($line -match '(?i)\b(error|failed|panicked)\b') {
+        $script:Pc.LastError = $line
+    }
+}
+
+function Read-PcLog {
+    if (-not $script:Pc.Log -or -not (Test-Path -LiteralPath $script:Pc.Log)) { return }
+    try {
+        $fs = New-Object System.IO.FileStream($script:Pc.Log, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+        try {
+            if ($fs.Length -le $script:Pc.Offset) { return }
+            [void]$fs.Seek($script:Pc.Offset, [System.IO.SeekOrigin]::Begin)
+            $buf = New-Object byte[] ($fs.Length - $script:Pc.Offset)
+            $n = $fs.Read($buf, 0, $buf.Length)
+            $script:Pc.Offset += $n
+            $text = $script:Pc.Partial + [System.Text.Encoding]::UTF8.GetString($buf, 0, $n)
+            $parts = $text -split "`r?`n"
+            $script:Pc.Partial = $parts[-1]
+            for ($i = 0; $i -lt $parts.Count - 1; $i++) { Update-PcFromLine $parts[$i] }
+        } finally { $fs.Dispose() }
+    } catch {}
+}
+
+function Complete-Pc {
+    $PcTimer.Stop()
+    Read-PcLog
+    if ($script:Pc.Partial) { Update-PcFromLine $script:Pc.Partial; $script:Pc.Partial = "" }
+    $code = try { $script:PcProc.ExitCode } catch { -1 }
+    $script:PcProc = $null
+    $PcBar.IsIndeterminate = $false
+    $PcBtnCancel.Content = "CLOSE"
+    if ($script:Pc.Cancelled) {
+        $PcStage.Text = "Precompile cancelled. Progress so far is kept; run it again to continue."
+        $TxtStatus.Text = "Shader precompile cancelled."
+    } elseif ($code -eq 0) {
+        $PcBar.Value = 100; $PcPercent.Text = "100%"
+        $msg = if ($script:Pc.Summary) { $script:Pc.Summary } else { "Shader cache is up to date." }
+        $PcStage.Text = "Done! $msg You can launch the game now."
+        $TxtStatus.Text = "Shader precompile finished. $msg"
+    } else {
+        $PcStage.Text = "Precompile stopped with an error (code $code). Open the precompile log for details."
+        if ($script:Pc.LastError) { $PcLastLine.Text = $script:Pc.LastError; $PcLastLine.Visibility = "Visible" }
+        $TxtStatus.Text = "Shader precompile failed (code $code). See logs\precompile.log."
+    }
+}
+
+function Stop-Pc {
+    if (Test-PcRunning) {
+        $script:Pc.Cancelled = $true
+        # Precompile runs worker processes of its own: end the whole tree.
+        Start-Process -FilePath "taskkill.exe" -ArgumentList "/PID $($script:PcProc.Id) /T /F" -WindowStyle Hidden -Wait
+    }
+}
+
+$PcTimer.Add_Tick({
+    Read-PcLog
+    if ($script:Pc.Started -and $PcBar.IsIndeterminate) {
+        $PcPercent.Text = Format-PcTime ((Get-Date) - $script:Pc.Started).TotalSeconds
+    }
+    if ($null -ne $script:PcProc -and $script:PcProc.HasExited) { Complete-Pc }
+})
+
+$PcBtnCancel.Add_Click({
+    if (Test-PcRunning) {
+        $r = [System.Windows.MessageBox]::Show("Stop the shader precompile?`n`nPipelines compiled so far are kept.", "Cancel Precompile", "YesNo")
+        if ($r -eq "Yes") { Stop-Pc }
+    } else {
+        $PcOverlay.Visibility = "Collapsed"
+    }
+})
+$PcBtnLog.Add_Click({
+    $f = Join-Path $Root "logs\precompile.log"
+    if (Test-Path $f) { Start-Process notepad.exe -ArgumentList "`"$f`"" }
+})
+
 $LaunchOfflinePrecompile = {
+    if (Test-PcRunning) { $PcOverlay.Visibility = "Visible"; return }
     Save-Settings
     if (Get-Process -Name "larp" -ErrorAction SilentlyContinue) {
         [System.Windows.MessageBox]::Show("larp.exe is already running.`n`nClose the running game before precompiling shaders.", "Already Running") | Out-Null
@@ -1720,18 +2037,50 @@ $LaunchOfflinePrecompile = {
     }
     $binExe = Join-Path $Bin "larp.exe"
     $cacheDir = Get-EffectiveCacheDir
-    New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
-    $TxtStatus.Text = "Started shader precompiler (cache: $cacheDir)."
+    $logsDir = Join-Path $Root "logs"
+    New-Item -ItemType Directory -Force -Path $cacheDir, $logsDir | Out-Null
+    $logFile = Join-Path $logsDir "precompile.log"
+    Remove-Item -LiteralPath $logFile -Force -ErrorAction SilentlyContinue
+    $script:Pc = @{ Log = $logFile; Offset = 0; Partial = ""; Total = 0; Cached = 0; Started = (Get-Date); Summary = ""; LastError = ""; Cancelled = $false }
+
+    $PcBar.IsIndeterminate = $true
+    $PcBar.Value = 0
+    $PcPercent.Text = ""
+    $PcDetail.Text = ""
+    $PcLastLine.Text = ""
+    $PcLastLine.Visibility = "Collapsed"
+    $PcStage.Text = "Reading the pipeline list from your cache..."
+    $PcBtnCancel.Content = "CANCEL"
+    $PcOverlay.Visibility = "Visible"
+    $TxtStatus.Text = "Precompiling shader cache..."
+
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = "powershell.exe"
-    $psi.Arguments = "-NoProfile -Command `"& `$env:LARP_BIN_EXE precompile --cache-dir `$env:LARP_CACHE_DIR; Write-Host ''; Read-Host 'Precompile finished. Press Enter to close'`""
+    $psi.FileName = "cmd.exe"
+    # Paths go through environment variables so non-English (Unicode) folder names work.
+    $psi.Arguments = "/d /c `"`"%LARP_BIN_EXE%`" precompile --cache-dir `"%LARP_CACHE_DIR%`" 1>`"%LARP_PC_LOG%`" 2>&1`""
     $psi.WorkingDirectory = $Bin
     $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $false
+    $psi.CreateNoWindow = $true
+    $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
     $psi.EnvironmentVariables["LARP_BIN_EXE"] = $binExe
     $psi.EnvironmentVariables["LARP_CACHE_DIR"] = $cacheDir
-    [void][System.Diagnostics.Process]::Start($psi)
+    $psi.EnvironmentVariables["LARP_PC_LOG"] = $logFile
+    try {
+        $script:PcProc = [System.Diagnostics.Process]::Start($psi)
+        $PcTimer.Start()
+    } catch {
+        $PcStage.Text = "Could not start the precompiler: $($_.Exception.Message)"
+        $PcBtnCancel.Content = "CLOSE"
+    }
 }
+
+$Window.Add_Closing({
+    param($s, $e)
+    if (Test-PcRunning) {
+        $r = [System.Windows.MessageBox]::Show("The shader precompile is still running.`n`nStop it and close the launcher? (Pipelines compiled so far are kept.)", "Precompile Running", "YesNo")
+        if ($r -eq "Yes") { Stop-Pc } else { $e.Cancel = $true }
+    }
+})
 
 $BtnLaunch.Add_Click($LaunchAction)
 
