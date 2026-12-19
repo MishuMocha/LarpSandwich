@@ -33,7 +33,8 @@ impl Face {
     /// The name Windows knows it by, and gives back.
     fn name(self) -> &'static str {
         match self {
-            Face::Plain => "Verdana",
+            // LarpSandwich: the launcher's font (Bahnschrift) for body text too, in place of Verdana.
+            Face::Plain => "Bahnschrift",
             Face::Names => "Bahnschrift SemiBold Condensed",
         }
     }

@@ -247,9 +247,10 @@ pub(super) fn write_value(s: &mut State, key: &str, to: Option<&str>) -> std::io
     save(&super::menu_path(&s.path), &text)
 }
 
-/// Whether the classic floating panel is shown: it is unless the menu file asks for the new look.
+/// Whether the classic floating panel is shown. LarpSandwich: the new look is the default; the
+/// classic panel only when the menu file asks for it (`style = classic`, or M in the menu).
 pub(super) fn classic(s: &State) -> bool {
-    value(s, "style").as_deref() != Some("new")
+    value(s, "style").as_deref() == Some("classic")
 }
 
 /// The console chosen for the next start (true: Series S).
@@ -537,6 +538,11 @@ pub(super) fn step(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> 
         }
         s.menu.swallow = false;
         return false;
+    }
+    // The new look's search takes typed keys first (`/` opens it, Esc closes it).
+    if !classic(s) && super::look::search_keys(s, raw_vks) {
+        show(s);
+        return true;
     }
     let now = Instant::now();
     let mut act = pressed;

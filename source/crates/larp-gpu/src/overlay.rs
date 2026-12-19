@@ -155,8 +155,13 @@ enum Place {
 
 const PLACES: [Place; 3] = [Place::Middle, Place::Corner, Place::Top];
 
+/// LarpSandwich: the corner's performance panel is not drawn while the settings menu shows in the
+/// middle (the menu reaches under the corner; the panel comes back when the menu closes).
 fn recorded(shown: impl Fn(Place) -> bool, ingame_usable: bool) -> impl Iterator<Item = Place> {
-    PLACES.into_iter().filter(move |&place| (place != Place::Corner || !ingame_usable) && shown(place))
+    let menu_shown = shown(Place::Middle);
+    PLACES
+        .into_iter()
+        .filter(move |&place| (place != Place::Corner || (!ingame_usable && !menu_shown)) && shown(place))
 }
 
 /// A place's panel: whether it shows, and the panel with its number (one
@@ -1299,7 +1304,8 @@ mod tests {
 
     #[test]
     fn the_classic_hud_is_suppressed_when_the_in_game_overlay_owns_the_corner() {
-        assert_eq!(recorded(|_| true, false).collect::<Vec<_>>(), PLACES, "Classic records every shown panel");
+        assert_eq!(recorded(|_| true, false).collect::<Vec<_>>(), [Place::Middle, Place::Top], "the menu hides the corner panel");
+        assert_eq!(recorded(|place| place != Place::Middle, false).collect::<Vec<_>>(), [Place::Corner, Place::Top], "with the menu closed the corner panel is back");
         assert_eq!(recorded(|_| true, true).collect::<Vec<_>>(), [Place::Middle, Place::Top], "Quick takes the corner before either pass records");
         assert_eq!(recorded(|place| place == Place::Corner, false).collect::<Vec<_>>(), [Place::Corner]);
         assert!(recorded(|place| place == Place::Corner, true).next().is_none());

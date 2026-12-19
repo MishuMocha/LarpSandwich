@@ -36,6 +36,11 @@ pub(super) struct Place {
     pub(super) choosing: Option<usize>,
     /// The last input came from a pad: its buttons are shown at the foot.
     pub(super) pad: bool,
+    /// Searching (`/` opened it): what has been typed. The list is then every row whose name
+    /// holds it, under the name of its tab.
+    pub(super) search: Option<String>,
+    /// The keys held at the last poll, to tell new presses while typing.
+    prev_vks: Vec<u8>,
 }
 
 /// A row of a tab: an option (an index into the state's) or the menu's style.
@@ -72,18 +77,80 @@ struct Tab {
     sections: Vec<Section>,
 }
 
-/// The tested options' places: tab, then its sections and their keys. A
-/// key that is not an option is passed over; `*style` is the menu's style.
+/// Every option's place: tab, then its sections and their keys (LarpSandwich layout: Display,
+/// Upscaling, Frame gen, DLSS 5, HDR, Graphics, World, Controls, Advanced). A key that is not an
+/// option is passed over; `*style` is the menu's style, `+key` a start option. Options this table
+/// does not name land in Advanced (tested under "More options", untested by topic).
 const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
     (
         "look.tab.display",
         &[
-            ("look.section.menu", &["*overlay_style"]),
-            ("look.section.output", &["*console", "+display_mode", "resolution", "frame_rate", "sync_interval"]),
-            ("look.section.image", &["gamma", "exposure"]),
+            ("look.section.output", &["*console", "+display_mode", "resolution", "frame_rate", "sync_interval", "+stretch"]),
+            ("look.section.image", &["gamma", "exposure", "hud_placement", "hud_scale"]),
+            ("look.section.panels", &["+panel_shown", "+perf_overlay", "+panel_corner", "+panel_scale", "+panel_opacity", "+panel_color", "+panel_small_detail", "+advisor"]),
             ("look.section.language", &["language"]),
-            ("look.section.output", &["+stretch"]),
-            ("look.section.menu", &["*style", "*see", "*text", "*export", "*import", "*restart"]),
+            ("look.section.menu", &["*overlay_style", "*style", "*see", "*text", "*export", "*import", "*restart"]),
+        ],
+    ),
+    (
+        "look.tab.upscaling",
+        &[
+            ("look.section.upscaler", &["upscaler", "scaling_mode", "upscaler_mode", "upscaler_sharpening", "rr_mode", "rr_preset"]),
+            ("look.section.antialias", &["taa", "texture_detail", "texture_bias", "+graphics_preset"]),
+        ],
+    ),
+    (
+        "look.tab.frames",
+        &[
+            ("look.section.generation", &["frame_generation", "frame_generator", "+fg_backend"]),
+            ("look.section.latency", &["reflex"]),
+            ("look.section.compat", &["+mfg_unlocker"]),
+        ],
+    ),
+    (
+        "look.tab.dlss5",
+        &[("look.section.neural", &["neural_rendering", "nr_intensity", "nr_structure", "nr_tone", "nr_skin"])],
+    ),
+    (
+        "look.tab.hdr",
+        &[
+            (
+                "look.section.hdr_main",
+                &["hdr_tonemap", "hdr_peak_nits", "hdr_game_nits", "hdr_exposure", "hdr_highlights", "hdr_shadows", "hdr_contrast", "hdr_saturation", "hdr_black_floor", "hdr_vignette"],
+            ),
+            (
+                "look.section.hdr_advanced",
+                &[
+                    "hdr_highlight_saturation", "hdr_blowout", "hdr_hue_correction", "hdr_grade_strength", "hdr_white_clip",
+                    "hdr_gamma_correction", "hdr_hue_processor", "hdr_per_channel", "hdr_blowout_restoration",
+                    "hdr_saturation_correction", "hdr_grade_hue_correction", "hdr_renodx_upgrade", "hdr_dither",
+                ],
+            ),
+        ],
+    ),
+    (
+        "look.tab.graphics",
+        &[
+            (
+                "look.section.lighting",
+                &[
+                    "graphics_quality_preset", "directional_shadow_quality", "global_illumination_quality", "lighting_quality",
+                    "local_shadow_quality", "reflection_quality", "mirror_quality", "subsurface_scatter_quality",
+                    "volumetrics_quality", "particle_quality",
+                ],
+            ),
+            ("look.section.raytracing", &["bvh_quality", "rt_directional_shadows", "rt_local_shadows", "rt_lod_light_shadows", "rt_dynamic_shadows"]),
+            ("look.section.textures", &["texture_quality", "texture_streaming_quality", "tessellation", "pom_quality", "decal_quality"]),
+            ("look.section.water", &["water_quality", "water_lighting_quality", "water_simulation_quality", "water_surface_wave_sim_quality", "water_tessellation_quality"]),
+            ("look.section.effects", &["motion_blur", "motion_blur_limit", "motion_blur_scale", "+depth_of_field"]),
+        ],
+    ),
+    (
+        "look.tab.world",
+        &[
+            ("look.section.foliage", &["tree_quality", "tree_tessellation_enabled", "imposter_quality", "grass_lod"]),
+            ("look.section.population", &["crowd_density", "traffic_density"]),
+            ("look.section.distance", &["lod_scale", "vehicle_lod_bias"]),
         ],
     ),
     (
@@ -96,37 +163,13 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
         ],
     ),
     (
-        "look.tab.hud",
-        &[
-            ("look.section.indicators", &["+advisor"]),
-            (
-                "look.section.panels",
-                &["+panel_shown", "+perf_overlay", "+panel_corner", "+panel_scale", "+panel_opacity", "+panel_color"],
-            ),
-            ("look.section.panel_small", &["+panel_small_detail"]),
-        ],
-    ),
-    (
-        "look.tab.memory",
-        &[("look.section.memory", &["+stream_budget", "+card_budget", "*heap", "nvapi_cvv"])],
-    ),
-    (
-        "look.tab.upscaling",
-        &[
-            ("look.section.upscaler", &["upscaler", "scaling_mode", "upscaler_mode", "upscaler_sharpening"]),
-            ("look.section.detail", &["taa", "texture_detail", "crowd_density", "traffic_density", "+graphics_preset"]),
-        ],
-    ),
-    (
-        "look.tab.frames",
-        &[
-            ("look.section.generation", &["frame_generation", "frame_generator", "+fg_backend"]),
-            ("look.section.compat", &["+mfg_unlocker"]),
-            ("look.section.latency", &["reflex"]),
-            ("look.section.blur", &["motion_blur", "motion_blur_limit", "motion_blur_scale", "+depth_of_field"]),
-        ],
+        "look.tab.advanced",
+        &[("look.section.memory", &["+stream_budget", "+card_budget", "*heap", "nvapi_cvv", "vram_limit"])],
     ),
 ];
+
+/// Advanced's sections for the untested options this layout does not name, by topic.
+const ADVANCED_SECTIONS: [&str; 4] = ["look.section.adv_other", "look.section.adv_shadows", "look.section.adv_textures", "look.section.adv_water"];
 
 /// The untested options' tabs, by their keys.
 const UNTESTED_TABS: [&str; 4] = ["look.tab.quality", "look.tab.shadows", "look.tab.textures", "look.tab.water"];
@@ -207,7 +250,7 @@ fn tabs(s: &State) -> Vec<Tab> {
                             if k == "*console" {
                                 return Some(Item::Console);
                             }
-                            let o = find(k).filter(|&o| s.opts[o].def.page == Page::Picture)?;
+                            let o = find(k).filter(|&o| !placed[o])?;
                             placed[o] = true;
                             Some(Item::Opt(o))
                         })
@@ -216,26 +259,135 @@ fn tabs(s: &State) -> Vec<Tab> {
                 .collect(),
         })
         .collect();
-    // Tested options this layout does not name: under "Other" in the first tab.
+    // Options this layout does not name: in Advanced, untested ones by topic, then tested ones.
+    let advanced = tabs.iter().position(|t| t.name == "look.tab.advanced").unwrap_or(tabs.len() - 1);
+    let mut untested: Vec<Vec<Item>> = vec![Vec::new(); ADVANCED_SECTIONS.len()];
+    for (o, opt) in s.opts.iter().enumerate() {
+        if !placed[o] && opt.def.page == Page::Untested {
+            untested[untested_tab(opt.def.key)].push(Item::Opt(o));
+        }
+    }
+    for i in [1, 2, 3, 0] {
+        let items = std::mem::take(&mut untested[i]);
+        tabs[advanced].sections.push(Section { title: ADVANCED_SECTIONS[i], items });
+    }
     let other: Vec<Item> = (0..s.opts.len())
         .filter(|&o| !placed[o] && s.opts[o].def.page == Page::Picture)
         .map(Item::Opt)
         .collect();
-    tabs[0].sections.push(Section { title: "look.section.other", items: other });
-    let mut untested: Vec<Vec<Item>> = vec![Vec::new(); UNTESTED_TABS.len()];
-    for (o, opt) in s.opts.iter().enumerate() {
-        if opt.def.page == Page::Untested {
-            untested[untested_tab(opt.def.key)].push(Item::Opt(o));
-        }
-    }
-    for (name, items) in UNTESTED_TABS.iter().zip(untested) {
-        tabs.push(Tab { name, sections: vec![Section { title: "look.section.untested", items }] });
-    }
+    tabs[advanced].sections.push(Section { title: "look.section.other", items: other });
     for t in &mut tabs {
         t.sections.retain(|s| !s.items.is_empty());
     }
     tabs.retain(|t| !t.sections.is_empty());
+    // Searching: one more tab, last, with every row whose name holds what was typed (kept even
+    // when nothing matches, so the cursor has somewhere to be).
+    if let Some(q) = s.menu.look.search.as_deref() {
+        let q = q.trim().to_lowercase();
+        let sections: Vec<Section> = tabs
+            .iter()
+            .map(|tab| Section {
+                title: tab.name,
+                items: rows(tab)
+                    .into_iter()
+                    .filter(|item| !q.is_empty() && item_label(s, item).is_some_and(|l| l.to_lowercase().contains(&q)))
+                    .collect(),
+            })
+            .filter(|sec| !sec.items.is_empty())
+            .collect();
+        tabs.push(Tab { name: "look.search.title", sections });
+    }
     tabs
+}
+
+/// Whether the search tab (the last) is the one shown.
+fn searching(s: &State) -> bool {
+    s.menu.look.search.is_some()
+}
+
+/// The name a row shows, for the search.
+fn item_label(s: &State, item: &Item) -> Option<String> {
+    Some(match *item {
+        Item::Opt(o) => menu::setting_label(s.opts[o].def).to_owned(),
+        Item::Start(i) => {
+            let key = super::extra::STARTS[i].key;
+            let label_key = format!("look.start.{key}.label");
+            larp_core::i18n::lookup(&label_key)
+                .map(str::to_owned)
+                .unwrap_or_else(|| match key {
+                    "depth_of_field" => "Depth of field".to_owned(),
+                    "mixed_input" => "Mixed input".to_owned(),
+                    "scroll_scope_zoom" => "Wheel zooms scopes".to_owned(),
+                    _ => key.replace('_', " "),
+                })
+        }
+        Item::KeyboardDriving => t("controls.keyboard_driving.label").to_owned(),
+        Item::Heap => t("look.heap.label").to_owned(),
+        Item::See => t("look.see.label").to_owned(),
+        Item::Console => t("look.console.label").to_owned(),
+        Item::Text => t("look.text.label").to_owned(),
+        Item::Style => t("look.menu_style.label").to_owned(),
+        Item::Export => t("look.share.export.label").to_owned(),
+        Item::Import => t("look.share.import.label").to_owned(),
+        Item::Restart => t("look.restart.label").to_owned(),
+        Item::OverlayStyle => menu::OVERLAY_STYLE_LABEL.to_owned(),
+    })
+}
+
+/// Typing into the search: `/` opens it; letters, digits and space type, Backspace deletes,
+/// Esc closes it. True when this poll's keys went to the search (nothing else acts on them).
+pub(super) fn search_keys(s: &mut State, raw_vks: &[u8]) -> bool {
+    let new: Vec<u8> = raw_vks.iter().copied().filter(|vk| !s.menu.look.prev_vks.contains(vk)).collect();
+    s.menu.look.prev_vks = raw_vks.to_vec();
+    if new.is_empty() || s.menu.look.ask_reset || s.menu.look.choosing.is_some() {
+        return false;
+    }
+    let slash = |vk: &u8| matches!(*vk, 0xBF | 0x6F);
+    let Some(query) = s.menu.look.search.as_mut() else {
+        if new.iter().any(slash) {
+            s.menu.look.search = Some(String::new());
+            return true;
+        }
+        return false;
+    };
+    let mut typed = false;
+    for vk in new {
+        match vk {
+            0x1B => {
+                s.menu.look.search = None;
+                return true;
+            }
+            0x08 => {
+                query.pop();
+                typed = true;
+            }
+            0x41..=0x5A => {
+                query.push((vk as char).to_ascii_lowercase());
+                typed = true;
+            }
+            0x30..=0x39 => {
+                query.push(vk as char);
+                typed = true;
+            }
+            0x60..=0x69 => {
+                query.push((b'0' + (vk - 0x60)) as char);
+                typed = true;
+            }
+            0x20 => {
+                query.push(' ');
+                typed = true;
+            }
+            vk if slash(&vk) => typed = true,
+            _ => {}
+        }
+    }
+    if typed {
+        // A new search starts at its first match.
+        if let Some(last) = s.menu.look.row.last_mut() {
+            *last = 0;
+        }
+    }
+    typed
 }
 
 fn rows(tab: &Tab) -> Vec<Item> {
@@ -310,9 +462,18 @@ pub(super) fn act_on(s: &mut State, act: u32) {
     let tabs = tabs(s);
     let n = tabs.len();
     s.menu.look.row.resize(n, 0);
-    s.menu.look.tab = s.menu.look.tab.min(n - 1);
-    let tab = s.menu.look.tab;
+    let search = searching(s);
+    if search && act & (PREV_PAGE | NEXT_PAGE | BACK) != 0 {
+        // Leaving the search: back to the tab it was opened over (a pad's shoulder turns it too).
+        s.menu.look.search = None;
+        return;
+    }
+    s.menu.look.tab = s.menu.look.tab.min(n.saturating_sub(if search { 2 } else { 1 }));
+    let tab = if search { n - 1 } else { s.menu.look.tab };
     let list = rows(&tabs[tab]);
+    if list.is_empty() {
+        return;
+    }
     let at = s.menu.look.row[tab].min(list.len().saturating_sub(1));
     let armed = s.menu.note.as_deref() == Some(t("look.restart.again"));
     s.menu.note = None;
@@ -497,6 +658,8 @@ enum Line {
 #[derive(Clone)]
 struct View {
     chinese: bool,
+    /// Searching: what has been typed.
+    search: Option<String>,
     title: String,
     tabs: Vec<String>,
     tab: usize,
@@ -565,7 +728,8 @@ fn console_name(series_s: bool) -> &'static str {
 fn view(s: &State) -> View {
     let chinese = larp_core::i18n::language().starts_with("zh");
     let tabs = tabs(s);
-    let tab = s.menu.look.tab.min(tabs.len() - 1);
+    let search = searching(s);
+    let tab = if search { tabs.len() - 1 } else { s.menu.look.tab.min(tabs.len().saturating_sub(1)) };
     let list = rows(&tabs[tab]);
     let at = s.menu.look.row.get(tab).copied().unwrap_or(0).min(list.len().saturating_sub(1));
     let style_words = [t("look.menu_style.new").to_owned(), t("look.menu_style.classic").to_owned()];
@@ -913,7 +1077,9 @@ fn view(s: &State) -> View {
         }
         None => (String::new(), String::new(), Vec::new(), Vec::new()),
     };
-    if tabs[tab].sections.iter().any(|s| s.title == "look.section.untested") {
+    if let Some(&Item::Opt(o)) = list.get(at)
+        && s.opts[o].def.page == Page::Untested
+    {
         notes.push(format!("\t{}", t("menu.page_about.untested")));
     }
     let foot_note = match &s.menu.note {
@@ -923,9 +1089,10 @@ fn view(s: &State) -> View {
     };
     View {
         chinese,
-        title: t("look.title").to_owned(),
-        tabs: tabs.iter().map(|t_| upper(t(t_.name), chinese)).collect(),
-        tab,
+        title: upper(t(if search { "look.search.title" } else { "look.title" }), chinese),
+        tabs: tabs.iter().take(tabs.len() - usize::from(search)).map(|t_| upper(t(t_.name), chinese)).collect(),
+        tab: if search { usize::MAX } else { tab },
+        search: s.menu.look.search.clone(),
         lines,
         picked,
         help_title: upper(&help_title, chinese),
@@ -1422,6 +1589,7 @@ impl Geo {
 
 /// A row's control at the right of the list, its middle at `mid`.
 #[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
 fn draw_control(
     c: &mut Canvas,
     geo: Geo,
@@ -1473,6 +1641,7 @@ fn draw_control(
 
 /// A button's word and its key at the foot, ending at `right`. Where it begins.
 #[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
 fn foot_button(c: &mut Canvas, geo: Geo, right: f32, mid: f32, word: &str, key: char, pad: bool, px: u32) -> f32 {
     let r = geo.s(17.0) * geo.text;
     let gap = geo.s(14.0) * geo.text;
@@ -1512,7 +1681,46 @@ fn foot_button(c: &mut Canvas, geo: Geo, right: f32, mid: f32, word: &str, key: 
     x
 }
 
-/// The picture of `v` for an output `w` x `h`.
+/// LarpSandwich look: the launcher's palette and type, square and editorial.
+const L_PANEL: Rgb = (30, 10, 40);
+const L_SIDE: Rgb = (22, 8, 32);
+const L_PINK: Rgb = (247, 179, 219);
+const L_WHITE: Rgb = (250, 248, 252);
+const L_INK: Rgb = (20, 8, 28);
+const L_DIM: Rgb = (156, 140, 166);
+const L_FAINT: Rgb = (118, 104, 128);
+const L_BODY: &str = "Bahnschrift";
+const L_HEAD: &str = "Bahnschrift SemiBold";
+
+/// Text drawn letter by letter with `track` extra (reference) pixels between letters; its width.
+fn tracked(c: &mut Canvas, x: f32, mid: f32, text: &str, font: Font, rgb: Rgb, track: f32) -> f32 {
+    let mut at = x;
+    for ch in text.chars() {
+        let s = ch.to_string();
+        c.text(at, mid, &s, font, rgb);
+        at += c.width(&s, font) + track;
+    }
+    (at - x - track).max(0.0)
+}
+
+fn tracked_width(c: &mut Canvas, text: &str, font: Font, track: f32) -> f32 {
+    let n = text.chars().count();
+    text.chars().map(|ch| c.width(&ch.to_string(), font)).sum::<f32>() + track * n.saturating_sub(1) as f32
+}
+
+/// A key in a box, its middle at `mid`, starting at `x`. Its width.
+fn key_box(c: &mut Canvas, geo: Geo, x: f32, mid: f32, key: &str) -> f32 {
+    let font = (L_HEAD, geo.px(17.0), 400);
+    let kw = c.width(key, font);
+    let (bw, bh) = ((kw + geo.s(16.0)).max(geo.s(30.0)), geo.s(26.0));
+    let line = geo.s(1.5).max(1.0);
+    c.outline(x, mid - bh / 2.0, x + bw, mid + bh / 2.0, line, L_WHITE, 0.55);
+    c.text(x + (bw - kw) / 2.0, mid, key, font, L_WHITE);
+    bw
+}
+
+/// The picture of `v` for an output `w` x `h`: a panel in the middle of a 1920 x 1080 reference
+/// (the rest left see-through), tabs on one line, the list on the left and the help on the right.
 fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     if w < 64 || h < 36 {
         return None;
@@ -1520,139 +1728,121 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     let mut c = Canvas::new(w, h, v.chinese)?;
     let k = (w as f32 / 1920.0).min(h as f32 / 1080.0);
     let geo = Geo { k, ox: (w as f32 - 1920.0 * k) / 2.0, oy: (h as f32 - 1080.0 * k) / 2.0, text: v.text };
-    // The background: dark plum gradient matching the F9 card, plus top sunset accent bar.
+    // The panel and its columns (reference pixels).
+    let (px0, px1, py0, py1): (f32, f32, f32, f32) = (230.0, 1690.0, 100.0, 980.0);
+    let alpha = (255.0 * (1.0 - f32::from(v.see) / 100.0)).round().clamp(1.0, 255.0) as u8;
     {
-        let alpha = (255.0 * (1.0 - f32::from(v.see) / 100.0)).round() as u8;
-        let (fw, fh) = ((w.max(2) - 1) as f32, (h.max(2) - 1) as f32);
+        // Everything see-through (alpha 1: 0 reads as solid where GDI wrote letters), then the panel.
         let px = c.px();
-        for y in 0..h as usize {
-            let t = y as f32 / fh;
-            let (l, r) = (mix_rgb(PLUM_TL, PLUM_BL, t), mix_rgb(PLUM_TR, PLUM_BR, t));
-            for x in 0..w as usize {
-                let col = mix_rgb(l, r, x as f32 / fw);
+        for p in px.chunks_exact_mut(4) {
+            p.copy_from_slice(&[0, 0, 0, 1]);
+        }
+        let (x0, x1) = (geo.x(px0).max(0.0) as usize, (geo.x(px1).ceil() as usize).min(w as usize));
+        let (y0, y1) = (geo.y(py0).max(0.0) as usize, (geo.y(py1).ceil() as usize).min(h as usize));
+        let side = geo.x(px0 + 1000.0) as usize;
+        let (tb1, foot0) = (geo.y(py0 + 194.0) as usize, geo.y(py1 - 62.0) as usize);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let col = if x >= side && y > tb1 && y < foot0 { L_SIDE } else { L_PANEL };
                 let i = (y * w as usize + x) * 4;
                 px[i..i + 4].copy_from_slice(&[col.2, col.1, col.0, alpha]);
             }
         }
-        let bar_h = ((3.0 * k).round() as usize).clamp(2, h as usize);
-        for y in 0..bar_h {
-            for x in 0..w as usize {
-                let u = x as f32 / fw;
-                let col = if u < 0.5 {
-                    mix_rgb((255, 56, 152), (255, 118, 102), u * 2.0)
-                } else {
-                    mix_rgb((255, 118, 102), (255, 196, 104), (u - 0.5) * 2.0)
-                };
-                let i = (y * w as usize + x) * 4;
-                px[i..i + 4].copy_from_slice(&[col.2, col.1, col.0, 255]);
-            }
-        }
     }
-    let line_t = geo.s(1.5).max(1.0);
-    let tab_font = (TITLE_FACE, geo.px(27.0), 400);
-    let heading_font = (HEAD_FACE, geo.px(35.0), 400);
-    let label_font = (BODY_FACE, geo.px(24.0), 400);
-    let help_font = (BODY_FACE, geo.px(25.0), 400);
-    let help_strong = (BODY_FACE, geo.px(25.0), 600);
+    let line = geo.s(1.0).max(1.0);
+    // The pink stripe down the left edge.
+    c.rect(geo.x(px0), geo.y(py0), geo.x(px0 + 4.0), geo.y(py1), L_PINK, 1.0, true);
 
-    // The title and the tabs.
-    c.text(geo.x(33.0), geo.y(45.0), &v.title, (TITLE_FACE, geo.px(37.0), 400), WHITE);
-    // Tab bar: a narrow strip over the list's width, each tab a light see-through
-    // block as wide as its name, slanted at both sides, the tab shown white with dark letters.
-    // What does not fit is hidden, faded out where it begins; the strip slides so the tab shown
-    // is in sight. The keys that turn the tabs at both ends.
-    let (ty0, ty1) = (geo.y(77.0), geo.y(112.0));
-    let tmid = (ty0 + ty1) / 2.0;
-    let (key_l, key_r) = if v.pad { ("LB", "RB") } else { ("Q", "E") };
-    let (room0, room1) = (geo.x(76.0), geo.x(985.0));
-    let (pad_x, gap, slant, fade) = (geo.s(15.0), geo.s(6.0), geo.s(6.0), geo.s(56.0));
-    let widths: Vec<f32> = v.tabs.iter().map(|n| c.width(n, tab_font) + 2.0 * pad_x).collect();
-    let mut starts = Vec::with_capacity(widths.len());
-    let mut x = 0.0;
-    for wd in &widths {
-        starts.push(x);
-        x += wd + gap;
-    }
-    let row_len = x - gap;
-    let room = room1 - room0;
-    let shown_end = starts[v.tab] + widths[v.tab] + if v.tab + 1 < widths.len() { fade } else { 0.0 };
-    let shift = (shown_end - room).max(0.0).min((row_len - room).max(0.0));
-    // The strip's ground before the tabs: what hidden parts and the fade go back to.
-    let (sx0, sx1) = (0u32, ((room1 + slant * 2.0 + geo.s(400.0)) as u32).min(w));
-    let (sy0, sy1) = ((ty0.floor() as u32).saturating_sub(1), (ty1.ceil() as u32 + 1).min(h));
-    let ground: Vec<[u8; 4]> = {
-        let bits = c.px();
-        (sy0..sy1)
-            .flat_map(|y| (sx0..sx1).map(move |x| (x, y)))
-            .map(|(x, y)| {
-                let i = ((y * w + x) * 4) as usize;
-                [bits[i], bits[i + 1], bits[i + 2], bits[i + 3]]
-            })
-            .collect()
-    };
-    for (i, name) in v.tabs.iter().enumerate() {
-        let x0 = room0 + starts[i] - shift;
-        let x1 = x0 + widths[i];
-        if x1 <= room0 - slant || x0 >= room1 + slant {
-            continue;
-        }
-        let active = i == v.tab;
-        let (hh, s) = (ty1 - ty0, slant);
-        // Both sides lean as "/": the bottom further left than the top.
-        c.shape((x0 - s, ty0, x1 + s, ty1), WHITE, if active { 1.0 } else { 0.16 }, !active, |px, py| {
-            let off = s * ((py - ty0) / hh - 0.5);
-            (x0 - off - px).max(px - (x1 - off)).max(ty0 - py).max(py - ty1)
-        });
-        let tw = c.width(name, tab_font);
-        c.text(x0 + (widths[i] - tw) / 2.0, tmid, name, tab_font, if active { INK } else { WHITE });
-    }
-    // Past the ends: the ground again; just inside an end with more hidden past it, a fade to it.
-    let (hidden_l, hidden_r) = (shift > 0.5, row_len - shift > room + 0.5);
+    // Header: the brand, the tab's name large, the search field at the right.
+    let (cx0, cx1) = (px0 + 46.0, px1 - 46.0);
+    let brand = (L_HEAD, geo.px(17.0), 400);
+    tracked(&mut c, geo.x(cx0), geo.y(py0 + 42.0), "LARPSANDWICH", brand, L_PINK, geo.s(4.5));
+    let title = v.tabs.get(v.tab).cloned().unwrap_or_else(|| v.title.clone());
+    let title_font = (L_HEAD, geo.px(50.0), 400);
+    tracked(&mut c, geo.x(cx0), geo.y(py0 + 86.0), &title, title_font, L_WHITE, geo.s(1.5));
     {
-        let out = c.px();
-        for y in sy0..sy1 {
-            for x in sx0..sx1 {
-                let fx = x as f32 + 0.5;
-                let back = if fx < room0 || fx > room1 {
-                    1.0
-                } else if hidden_r && fx > room1 - fade {
-                    (fx - (room1 - fade)) / fade
-                } else if hidden_l && fx < room0 + fade {
-                    ((room0 + fade) - fx) / fade
-                } else {
-                    0.0
-                };
-                if back > 0.0 {
-                    let g = ground[((y - sy0) * (sx1 - sx0) + (x - sx0)) as usize];
-                    let (i, k) = (((y * w + x) * 4) as usize, back.min(1.0));
-                    for b in 0..3 {
-                        out[i + b] = (f32::from(out[i + b]) * (1.0 - k) + f32::from(g[b]) * k).round() as u8;
-                    }
-                    // GDI's letters leave the alpha at 0: the ground's is kept.
-                    out[i + 3] = g[3].max(out[i + 3]);
-                }
+        let sf = (L_BODY, geo.px(19.0), 400);
+        let sx0 = geo.x(cx1 - 330.0);
+        match &v.search {
+            Some(q) => {
+                let shown = if q.is_empty() { upper(t("look.search.typing"), v.chinese) } else { q.to_uppercase() };
+                let ink = if q.is_empty() { L_FAINT } else { L_WHITE };
+                let fit = c.fitted(&shown, sf, geo.s(310.0));
+                let wd = tracked(&mut c, sx0, geo.y(py0 + 92.0), &fit, sf, ink, geo.s(2.0));
+                // The caret after what was typed.
+                let caret_x = if q.is_empty() { sx0 } else { sx0 + wd + geo.s(4.0) };
+                c.rect(caret_x, geo.y(py0 + 80.0), caret_x + geo.s(2.0).max(1.0), geo.y(py0 + 104.0), L_PINK, 1.0, true);
+                c.rect(sx0, geo.y(py0 + 108.0), geo.x(cx1), geo.y(py0 + 108.0) + geo.s(2.0).max(1.0), L_PINK, 1.0, true);
+            }
+            None => {
+                tracked(&mut c, sx0, geo.y(py0 + 92.0), &upper(t("look.search.placeholder"), v.chinese), sf, L_FAINT, geo.s(2.0));
+                c.rect(sx0, geo.y(py0 + 108.0), geo.x(cx1), geo.y(py0 + 108.0) + line, L_WHITE, 0.32, true);
             }
         }
     }
-    let right_key = (room0 + row_len.min(room) + geo.s(35.0)).min(room1 + geo.s(35.0));
-    for (kname, kx) in [(key_l, geo.x(48.0)), (key_r, right_key)] {
-        let kf = (HEAD_FACE, geo.px(19.0), 700);
-        let kw = c.width(kname, kf);
-        let (bw, bh) = ((kw + geo.s(12.0)).max(geo.s(30.0)), geo.s(22.0));
-        c.rect(kx - bw / 2.0, tmid - bh / 2.0, kx + bw / 2.0, tmid + bh / 2.0, WHITE, 1.0, true);
-        c.text(kx - kw / 2.0, tmid, kname, kf, INK);
+
+    // The tab bar: Q and E boxes at the ends, every tab on one line, spread evenly between them.
+    let (tb0, tb1) = (py0 + 140.0, py0 + 194.0);
+    let tmid = geo.y((tb0 + tb1) / 2.0);
+    c.rect(geo.x(px0 + 4.0), geo.y(tb0), geo.x(px1), geo.y(tb0) + line, L_WHITE, 0.14, true);
+    c.rect(geo.x(px0 + 4.0), geo.y(tb1) - line, geo.x(px1), geo.y(tb1), L_WHITE, 0.14, true);
+    let (key_l, key_r) = if v.pad { ("LB", "RB") } else { ("Q", "E") };
+    let lw = key_box(&mut c, geo, geo.x(cx0), tmid, key_l);
+    let rw = {
+        let font = (L_HEAD, geo.px(17.0), 400);
+        (c.width(key_r, font) + geo.s(16.0)).max(geo.s(30.0))
+    };
+    key_box(&mut c, geo, geo.x(cx1) - rw, tmid, key_r);
+    let (room0, room1) = (geo.x(cx0) + lw + geo.s(18.0), geo.x(cx1) - rw - geo.s(18.0));
+    let room = room1 - room0;
+    // Fit: shrink the padding, then the letters, until the names fit with some space between.
+    let mut size = 19.0;
+    let mut pad = 16.0;
+    let mut widths: Vec<f32>;
+    loop {
+        let f = (L_HEAD, geo.px(size), 400);
+        widths = v.tabs.iter().map(|n| tracked_width(&mut c, n, f, geo.s(1.5)) + geo.s(2.0 * pad)).collect();
+        let total: f32 = widths.iter().sum();
+        if total <= room || size <= 12.0 {
+            break;
+        }
+        if pad > 8.0 {
+            pad -= 2.0;
+        } else {
+            size -= 1.0;
+        }
+    }
+    let tab_font = (L_HEAD, geo.px(size), 400);
+    let total: f32 = widths.iter().sum();
+    let gap = if v.tabs.len() > 1 { ((room - total) / (v.tabs.len() - 1) as f32).max(0.0) } else { 0.0 };
+    let mut x = room0;
+    for (i, name) in v.tabs.iter().enumerate() {
+        let active = i == v.tab;
+        if active {
+            c.rect(x, geo.y(tb0) + line, x + widths[i], geo.y(tb1) - line, L_WHITE, 1.0, true);
+        }
+        let tw = tracked_width(&mut c, name, tab_font, geo.s(1.5));
+        tracked(&mut c, x + (widths[i] - tw) / 2.0, tmid, name, tab_font, if active { L_INK } else { L_DIM }, geo.s(1.5));
+        x += widths[i] + gap;
     }
 
-    // The list: rows always 68 high (the list scrolls), a heading 68 high with 30 before it.
-    let (top, bottom): (f32, f32) = (171.0, 850.0);
+    // The list: numbered section headings and rows; it scrolls to keep the row picked in sight.
+    let (lx0, lx1) = (cx0, px0 + 978.0);
+    let (top, bottom) = (tb1 + 22.0, py1 - 84.0);
+    let (row_h, head_h, head_gap) = (52.0, 44.0, 16.0);
     let mut ys: Vec<(f32, f32)> = Vec::with_capacity(v.lines.len());
     let mut y = top;
     for (i, l) in v.lines.iter().enumerate() {
-        if matches!(l, Line::Heading(_)) && i > 0 {
-            y += 30.0;
-        }
-        ys.push((y, y + 68.0));
-        y += 68.0;
+        let hgt = if matches!(l, Line::Heading(_)) {
+            if i > 0 {
+                y += head_gap;
+            }
+            head_h
+        } else {
+            row_h
+        };
+        ys.push((y, y + hgt));
+        y += hgt;
     }
     let content_end = y;
     let mut scroll: f32 = 0.0;
@@ -1667,12 +1857,17 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         }
     }
     scroll = scroll.clamp(0.0, (content_end - bottom).max(0.0));
-    let (lx0, lx1): (f32, f32) = (33.0, 970.0);
-    let arrow_right = 925.0;
-    let yes_no = (t("menu.choice.on"), t("menu.choice.off"));
+    let label_font = (L_BODY, geo.px(23.0), 400);
+    let value_font = (L_HEAD, geo.px(21.0), 400);
+    let count_font = (L_BODY, geo.px(19.0), 400);
+    let head_font = (L_HEAD, geo.px(16.0), 400);
+    let (on_word, off_word) = (upper(t("menu.choice.on"), v.chinese), upper(t("menu.choice.off"), v.chinese));
     let mut counter = (0, 0);
+    let mut section = 0;
     for (i, (l, &(y0, y1))) in v.lines.iter().zip(&ys).enumerate() {
-        if matches!(l, Line::Row { .. }) {
+        if matches!(l, Line::Heading(_)) {
+            section += 1;
+        } else {
             counter.1 += 1;
             if i == v.picked {
                 counter.0 = counter.1;
@@ -1682,131 +1877,190 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         if y0 < top - 0.5 || y1 > bottom + 0.5 {
             continue;
         }
-        // A heading is not left at the foot without its first row.
         if matches!(l, Line::Heading(_)) && ys.get(i + 1).is_some_and(|&(_, next)| next - scroll > bottom + 0.5) {
             continue;
         }
         let mid = geo.y((y0 + y1) / 2.0);
         match l {
-            Line::Heading(title) => c.text(geo.x(lx0), geo.y(y0 + 35.0), title, heading_font, WHITE),
+            Line::Heading(title) => {
+                let text = format!("{section:02}  {title}");
+                tracked(&mut c, geo.x(lx0 + 14.0), geo.y(y1 - 14.0), &text, head_font, L_FAINT, geo.s(2.5));
+            }
             Line::Row { label, value, values, control, dim, pending } => {
                 let picked = i == v.picked;
-                let ink = if picked { INK } else if *dim { DIM } else { WHITE };
+                let ink = if picked { L_INK } else if *dim { L_DIM } else { L_WHITE };
                 if picked {
-                    c.gradient(geo.x(lx0), geo.y(y0 + 2.0), geo.x(lx1), geo.y(y1 - 2.0), IVORY, LILAC);
+                    c.rect(geo.x(lx0), geo.y(y0 + 1.0), geo.x(lx1), geo.y(y1 - 1.0), L_WHITE, 1.0, true);
                 } else {
-                    c.rect(geo.x(lx0), geo.y(y1) - line_t, geo.x(950.0), geo.y(y1), WHITE, 0.18, false);
+                    c.rect(geo.x(lx0), geo.y(y1) - line, geo.x(lx1), geo.y(y1), L_WHITE, 0.07, true);
                 }
                 if *pending {
-                    c.disc(geo.x(lx0 + 7.0), mid, geo.s(3.5), PINK);
+                    c.rect(geo.x(lx0 + 3.0), mid - geo.s(3.0), geo.x(lx0 + 9.0), mid + geo.s(3.0), L_PINK, 1.0, true);
                 }
-                let label = c.fitted(label, label_font, geo.s(520.0));
+                // The place in the list at the far right, the value before it, the label at the left.
+                let count_end = geo.x(lx1 - 14.0);
+                let (shown, count) = match control {
+                    Control::Switch(on) => (if *on { on_word.clone() } else { off_word.clone() }, None),
+                    Control::Choice => {
+                        let at = values.iter().position(|x| x == value);
+                        // The game's own value reads "title (x)": shown as "DEFAULT (X)".
+                        let up = upper(value, v.chinese);
+                        let up = match up.strip_prefix("TITLE") {
+                            Some(rest) if rest.is_empty() || rest.starts_with(' ') => format!("DEFAULT{rest}"),
+                            _ => up,
+                        };
+                        // A default with a long explanation in brackets reads just "DEFAULT".
+                        let up = if up.starts_with("DEFAULT (") && up.chars().count() > 24 { "DEFAULT".to_owned() } else { up };
+                        (up, at.filter(|_| values.len() > 1).map(|a| format!("{}/{}", a + 1, values.len())))
+                    }
+                };
+                if let Some(cnt) = &count {
+                    c.text_right(count_end, mid, cnt, count_font, if picked { L_INK } else { L_FAINT });
+                }
+                let value_end = count_end - geo.s(74.0);
+                let label = c.fitted(label, label_font, geo.s(470.0));
                 c.text(geo.x(lx0 + 16.0), mid, &label, label_font, ink);
                 let label_end = geo.x(lx0 + 16.0) + c.width(&label, label_font);
-                draw_control(&mut c, geo, *control, value, values, mid, arrow_right, picked, *dim, label_font, label_end, yes_no);
+                let shown = c.fitted(&shown, value_font, (value_end - label_end - geo.s(30.0)).clamp(geo.s(120.0), geo.s(380.0)));
+                c.text_right(value_end, mid, &shown, value_font, ink);
             }
         }
     }
-    // Where the row picked is in the list, under it at the left: "17 / 24".
-    if counter.0 > 0 {
-        let (cf, cy) = ((BODY_FACE, geo.px(23.0), 400), geo.y(879.0));
-        let here = counter.0.to_string();
-        let rest = format!("  /  {}", counter.1);
-        c.text(geo.x(lx0), cy, &here, cf, WHITE);
-        let hw = c.width(&here, cf);
-        c.text(geo.x(lx0) + hw, cy, &rest, cf, DIM);
+    if v.lines.is_empty() {
+        let msg = if v.search.as_deref().is_some_and(|q| !q.trim().is_empty()) { "look.search.none" } else { "look.search.typing" };
+        c.text(geo.x(lx0 + 16.0), geo.y(top + 30.0), t(msg), label_font, L_DIM);
     }
-    // More above or below: a thin light bar at the list's right, as long as the part shown.
-    let total = content_end - top;
-    if total > bottom - top + 0.5 {
-        let (bx0, bx1) = (geo.x(978.0), geo.x(985.0));
-        let shown = (bottom - top) / total;
-        let t0 = top + (bottom - top) * (scroll / total);
+    // More above or below: a thin bar beside the list, as long as the part shown.
+    let total_h = content_end - top;
+    if total_h > bottom - top + 0.5 {
+        let shown = (bottom - top) / total_h;
+        let t0 = top + (bottom - top) * (scroll / total_h);
         let t1 = (t0 + (bottom - top) * shown).min(bottom);
-        c.rect(bx0, geo.y(t0), bx1, geo.y(t1), WHITE, 0.3, true);
+        c.rect(geo.x(lx1 + 8.0), geo.y(t0), geo.x(lx1 + 11.0), geo.y(t1), L_WHITE, 0.3, true);
     }
 
-    // The help on the right: the title level with the first heading, a pink line under it,
-    // then the text 39 a line.
-    let (hx0, hx1): (f32, f32) = (1182.0, 1869.0);
-    let mut hy = top;
-    c.text(geo.x(hx0), geo.y(hy + 35.0), &v.help_title, heading_font, WHITE);
-    c.rect(geo.x(hx0), geo.y(hy + 63.0), geo.x(hx1), geo.y(hy + 63.0) + line_t, PINK, 0.9, true);
-    hy += 109.0;
-    let step = 39.0;
+    // The help on the right: title, a pink rule, the text, the values to choose from, notes.
+    let (hx0, hx1) = (px0 + 1028.0, cx1);
+    let side_line = geo.x(px0 + 1000.0);
+    c.rect(side_line, geo.y(tb1), side_line + line, geo.y(py1 - 62.0), L_WHITE, 0.12, true);
+    let help_title_font = (L_HEAD, geo.px(26.0), 400);
+    let help_font = (L_BODY, geo.px(20.0), 400);
+    let help_strong = (L_HEAD, geo.px(20.0), 400);
+    let mut hy = top + 22.0;
+    for l in c.wrap(&v.help_title, help_title_font, geo.s(hx1 - hx0)) {
+        tracked(&mut c, geo.x(hx0), geo.y(hy), &l, help_title_font, L_WHITE, geo.s(1.0));
+        hy += 34.0;
+    }
+    c.rect(geo.x(hx0), geo.y(hy - 8.0), geo.x(hx1), geo.y(hy - 8.0) + geo.s(2.5).max(1.0), L_PINK, 1.0, true);
+    hy += 28.0;
+    let step = 31.0;
     for l in c.wrap(&v.help_text, help_font, geo.s(hx1 - hx0)) {
-        c.text(geo.x(hx0), geo.y(hy), &l, help_font, WHITE);
+        if hy > bottom - 10.0 {
+            break;
+        }
+        c.text(geo.x(hx0), geo.y(hy), &l, help_font, (226, 220, 232));
         hy += step;
     }
     if v.options.len() > 1 {
-        hy += 18.0;
-        c.text(geo.x(hx0), geo.y(hy), &v.words.options, help_strong, WHITE);
-        hy += 40.0;
+        hy += 14.0;
+        tracked(&mut c, geo.x(hx0), geo.y(hy), &upper(&v.words.options, v.chinese), head_font, L_FAINT, geo.s(2.5));
+        hy += 34.0;
         for (n, (o, current)) in v.options.iter().enumerate() {
-            if hy > 960.0 {
+            if hy > bottom - 10.0 {
                 break;
             }
             if v.choosing == Some(n) {
-                c.rect(geo.x(hx0), geo.y(hy - 19.0), geo.x(hx1), geo.y(hy + 19.0), WHITE, 0.25, true);
-                c.rect(geo.x(hx0), geo.y(hy - 19.0), geo.x(hx0 + 6.0), geo.y(hy + 19.0), PINK, 0.9, true);
+                c.rect(geo.x(hx0), geo.y(hy - 16.0), geo.x(hx1), geo.y(hy + 16.0), L_WHITE, 1.0, true);
             }
-            c.text(geo.x(hx0 + 26.0), geo.y(hy), o, if *current { help_strong } else { help_font }, if *current { IVORY } else { WHITE });
-            hy += 38.0;
+            let ink = if v.choosing == Some(n) { L_INK } else if *current { L_PINK } else { L_WHITE };
+            let mut shown = o.clone();
+            if let Some(first) = shown.chars().next().filter(char::is_ascii_lowercase) {
+                shown.replace_range(..first.len_utf8(), &first.to_ascii_uppercase().to_string());
+            }
+            let f = if *current { help_strong } else { help_font };
+            let shown = c.fitted(&shown, f, geo.s(hx1 - hx0 - 24.0));
+            c.text(geo.x(hx0 + 12.0), geo.y(hy), &shown, f, ink);
+            hy += 34.0;
         }
     }
     if !v.notes.is_empty() {
-        hy += 18.0;
+        hy += 14.0;
         for note in &v.notes {
-            // A line after a tab: plain help under the pink warning, in white.
             let (warn, plain) = note.split_once('\t').unwrap_or((note.as_str(), ""));
-            for (part, ink, f) in [(warn, PINK, (BODY_FACE, geo.px(23.0), 400)), (plain, WHITE, help_font)] {
-                for l in c.wrap(part, f, geo.s(hx1 - hx0)) {
-                    if hy > 990.0 {
+            for (part, ink) in [(warn, L_PINK), (plain, L_WHITE)] {
+                for l in c.wrap(part, help_font, geo.s(hx1 - hx0)) {
+                    if hy > bottom - 10.0 {
                         break;
                     }
-                    c.text(geo.x(hx0), geo.y(hy), &l, f, ink);
+                    c.text(geo.x(hx0), geo.y(hy), &l, help_font, ink);
                     hy += step;
                 }
             }
         }
     }
 
-    // The foot: what the menu says, and the buttons.
-    let foot_mid = geo.y(1036.0);
-    let foot_px = geo.px(30.0);
-    let mut right = geo.x(1884.0);
-    for (word, key) in v.words.buttons.iter().rev() {
-        right = foot_button(&mut c, geo, right, foot_mid, word, *key, v.pad, foot_px);
-        right -= geo.s(36.0);
+    // The foot: a rule, the keys at the left with their words, the place in the list at the right.
+    let foot_rule = py1 - 62.0;
+    c.rect(geo.x(px0 + 4.0), geo.y(foot_rule), geo.x(px1), geo.y(foot_rule) + line, L_WHITE, 0.14, true);
+    let foot_mid = geo.y(py1 - 31.0);
+    let foot_font = (L_HEAD, geo.px(16.0), 400);
+    let key_name = |key: char, pad: bool| -> String {
+        if pad {
+            match key {
+                'T' => "LB / RB".into(),
+                k => k.to_string(),
+            }
+        } else {
+            match key {
+                'T' => "Q / E".into(),
+                'A' => "ENTER".into(),
+                'X' => "SPACE".into(),
+                'Y' => "F".into(),
+                _ => "ESC".into(),
+            }
+        }
+    };
+    let mut fx = geo.x(cx0);
+    let order = [('T', 2usize), ('A', 3), ('X', 1), ('Y', 0), ('B', 4)];
+    for (_, idx) in order {
+        let (word, key) = &v.words.buttons[idx];
+        fx += key_box(&mut c, geo, fx, foot_mid, &key_name(*key, v.pad)) + geo.s(9.0);
+        fx += tracked(&mut c, fx, foot_mid, &upper(word, v.chinese), foot_font, (214, 206, 222), geo.s(1.5)) + geo.s(26.0);
+    }
+    if !v.pad {
+        fx += key_box(&mut c, geo, fx, foot_mid, "/") + geo.s(9.0);
+        tracked(&mut c, fx, foot_mid, &upper(t("look.search.title"), v.chinese), foot_font, (214, 206, 222), geo.s(1.5));
+    }
+    if counter.0 > 0 {
+        let txt = format!("{} / {}", counter.0, counter.1);
+        c.text_right(geo.x(cx1), foot_mid, &txt, count_font, L_FAINT);
     }
     if let Some(note) = &v.foot_note {
-        let f = (BODY_FACE, geo.px(24.0), 400);
-        let beside = right - geo.x(33.0);
-        let (mid, room) = if c.width(note, f) <= beside { (foot_mid, beside) } else { (geo.y(990.0), geo.s(1851.0)) };
-        let note = c.fitted(note, f, room);
-        c.text(geo.x(33.0), mid, &note, f, PINK);
+        let f = (L_BODY, geo.px(19.0), 400);
+        let note = c.fitted(note, f, geo.s(lx1 - lx0));
+        c.text(geo.x(lx0), geo.y(foot_rule - 14.0), &note, f, L_PINK);
     }
 
-    // Reset the tab? Over all of it.
+    // Reset the tab? Over the whole panel.
     if v.ask_reset {
-        c.rect(0.0, 0.0, w as f32, h as f32, (0x72, 0x3A, 0x60), 1.0, true);
-        let big = (HEAD_FACE, geo.px(80.0), 400);
-        let mut yy = 448.0;
-        for l in c.wrap(&v.words.reset_title, big, geo.s(900.0)) {
-            c.text(geo.x(480.0), geo.y(yy), &l, big, WHITE);
-            yy += 86.0;
+        c.rect(geo.x(px0 + 4.0), geo.y(py0), geo.x(px1), geo.y(py1), L_SIDE, 1.0, true);
+        let big = (L_HEAD, geo.px(54.0), 400);
+        let mut yy = 400.0;
+        for l in c.wrap(&upper(&v.words.reset_title, v.chinese), big, geo.s(900.0)) {
+            c.text(geo.x(cx0 + 60.0), geo.y(yy), &l, big, L_WHITE);
+            yy += 62.0;
         }
-        let ly = yy - 86.0 + 53.0;
-        c.gradient(geo.x(480.0), geo.y(ly), geo.x(1130.0), geo.y(ly) + geo.s(2.0).max(1.0), PINK, mix_rgb(PINK, (0x72, 0x3A, 0x60), 0.8));
-        let mut ty = ly + 45.0;
-        for l in c.wrap(&v.words.reset_text, help_font, geo.s(620.0)) {
-            c.text(geo.x(480.0), geo.y(ty), &l, help_font, WHITE);
-            ty += 39.0;
+        c.rect(geo.x(cx0 + 60.0), geo.y(yy - 20.0), geo.x(cx0 + 520.0), geo.y(yy - 20.0) + geo.s(2.5).max(1.0), L_PINK, 1.0, true);
+        let mut ty = yy + 20.0;
+        for l in c.wrap(&v.words.reset_text, help_font, geo.s(720.0)) {
+            c.text(geo.x(cx0 + 60.0), geo.y(ty), &l, help_font, L_WHITE);
+            ty += step;
         }
-        let mut right = geo.x(1884.0);
-        right = foot_button(&mut c, geo, right, foot_mid, &v.words.no, 'B', v.pad, foot_px);
-        right -= geo.s(36.0);
-        foot_button(&mut c, geo, right, foot_mid, &v.words.yes, 'A', v.pad, foot_px);
+        let mut fx = geo.x(cx0);
+        for (word, key) in [(&v.words.yes, 'A'), (&v.words.no, 'B')] {
+            fx += key_box(&mut c, geo, fx, foot_mid, &key_name(key, v.pad)) + geo.s(9.0);
+            fx += tracked(&mut c, fx, foot_mid, &upper(word, v.chinese), foot_font, L_WHITE, geo.s(1.5)) + geo.s(26.0);
+        }
     }
     Some((w, h, c.finish()))
 }
@@ -1894,6 +2148,7 @@ mod tests {
         };
         View {
             chinese: false,
+            search: None,
             title: "LARP SETTINGS".into(),
             tabs: (0..7).map(|i| format!("TAB NUMBER {i}")).collect(),
             tab: 5,
@@ -1930,6 +2185,65 @@ mod tests {
         // The background is see-through.
         let (_, _, px) = paint(&sample(false), 1280, 720).unwrap();
         assert!(px.iter().any(|p| p[3] == 204));
+    }
+
+    /// The real menu (every option, the real tabs) as pictures `LARP_MENU_SHOT_DIR/tab<N>.ppm`,
+    /// one a tab, for visual inspection.
+    #[test]
+    #[ignore = "writes pictures; run with LARP_MENU_SHOT_DIR"]
+    fn look_pictures_real() {
+        let Some(dir) = std::env::var_os("LARP_MENU_SHOT_DIR") else { return };
+        let mut state = super::super::MenuProbe::new().0;
+        let n = tabs(&state).len();
+        for tab in 0..n {
+            state.menu.look.tab = tab;
+            state.menu.look.row.resize(n, 0);
+            state.menu.look.row[tab] = 1;
+            let (w, h, px) = paint(&view(&state), 1920, 1080).unwrap();
+            let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
+            for p in px {
+                // Over a mid-grey game picture, by the pixel's alpha.
+                let a = f32::from(p[3]) / 255.0;
+                for ch in &p[..3] {
+                    ppm.push((f32::from(*ch) * a + 70.0 * (1.0 - a)).round() as u8);
+                }
+            }
+            std::fs::write(std::path::Path::new(&dir).join(format!("tab{tab}.ppm")), ppm).unwrap();
+        }
+        // The search, typed "shadow".
+        state.menu.look.search = Some("shadow".into());
+        state.menu.look.row.resize(n + 1, 0);
+        let (w, h, px) = paint(&view(&state), 1920, 1080).unwrap();
+        let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
+        for p in px {
+            let a = f32::from(p[3]) / 255.0;
+            for ch in &p[..3] {
+                ppm.push((f32::from(*ch) * a + 70.0 * (1.0 - a)).round() as u8);
+            }
+        }
+        std::fs::write(std::path::Path::new(&dir).join("search.ppm"), ppm).unwrap();
+    }
+
+    #[test]
+    fn search_opens_types_filters_and_closes() {
+        let mut state = super::super::MenuProbe::new().0;
+        assert!(search_keys(&mut state, &[0xBF]), "/ opens the search");
+        assert_eq!(state.menu.look.search.as_deref(), Some(""));
+        let mut held = Vec::new();
+        for ch in "shadow".bytes() {
+            held.clear();
+            search_keys(&mut state, &held);
+            held.push(ch.to_ascii_uppercase());
+            assert!(search_keys(&mut state, &held));
+        }
+        assert_eq!(state.menu.look.search.as_deref(), Some("shadow"));
+        let all = tabs(&state);
+        let found = rows(all.last().unwrap());
+        assert!(!found.is_empty(), "shadow settings found");
+        assert!(found.iter().all(|i| item_label(&state, i).unwrap().to_lowercase().contains("shadow")));
+        search_keys(&mut state, &[]);
+        assert!(search_keys(&mut state, &[0x1B]), "Esc closes the search");
+        assert!(state.menu.look.search.is_none());
     }
 
     /// A picture of the look in `LARP_MENU_SHOT` (a .ppm file) for visual inspection.
